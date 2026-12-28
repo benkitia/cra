@@ -1307,6 +1307,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         followMac(lookNow: true)
         BrowseForMe.model.refresh()
         takeSharedLinks()
+        SharePinSession.retry { SyncedSidebar.documents }
         BlockLists.shared.refreshDue()
         PopupLists.shared.refreshDue()
     }
