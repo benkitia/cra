@@ -41,15 +41,23 @@ final class DownloadHistory {
     var folder: [Entry] = []
     /// Incognito downloads' files hidden with Hide from Cra: off the folder's rows until Cra quits, never saved (#899).
     @ObservationIgnored private var hiddenThisRun: Set<String> = []
+    @ObservationIgnored private var given = DownloadNamesGiven()
 
     /// Hide from Cra on a file: it stays off the list and Library ▸ Media, also when it is a screenshot or in Downloads.
     @ObservationIgnored var hideFile: (String) -> Void = { _ in }
+    /// Clear Downloads happened at that time: the Downloads folder's rows from before it stay off the list (#652).
+    @ObservationIgnored var folderCleared: (Date) -> Void = { _ in }
 
     /// When a download last stopped running (finished, failed or cancelled), for the bin and an update's restart (#2909).
     @ObservationIgnored private(set) var lastEnded: Date?
     @ObservationIgnored private var bins: [UUID: () -> Void] = [:]
     @ObservationIgnored private var binCheck: ScheduledWork?
     @ObservationIgnored private var waitingOnPause: UInt32?
+
+    private struct WebKitControl {
+        var cancel: (@MainActor () -> Void)?
+    }
+    @ObservationIgnored private var webKit: [UInt32: WebKitControl] = [:]
 
     @ObservationIgnored private var whereFroms: [String: [String]] = [:]
 }
@@ -121,11 +129,20 @@ extension DownloadHistory {
         }
     }
 
-    /// Chromium's report on a download: running ones update their row, a finished one leaves for
+    /// Whether another download is being saved as `path`, or is about to be (`DownloadNamesGiven`).
+    func holdsName(_ path: String) -> Bool { given.holds(path, live: live) }
+
+    func giveName(_ path: String) {
+        given.give(path)
+        clock.after(DownloadNamesGiven.hold) { [weak self] in self?.given.release(path) }
+    }
+
+    /// A browser's report on a download: running ones update their row, a finished one leaves for
     /// `add(path:)`, a failed or cancelled one stays listed for this session.
+    /// A held one (`hold`, #3051) has stopped running too, until it is kept.
     func report(id: UInt32, name: String, path: String, received: Int64, total: Int64, percent: Int,
-                complete: Bool, cancelled: Bool, failed: Bool, paused: Bool = false, incognito: Bool = false, url: String = "",
-                now: Date = Date()) {
+                complete: Bool, cancelled: Bool, failed: Bool, paused: Bool = false, hold: DownloadHold? = nil,
+                incognito: Bool = false, url: String = "", now: Date = Date()) {
         defer {
             if paused && !complete && !cancelled && !failed {
                 if let binCheck {
@@ -140,7 +157,7 @@ extension DownloadHistory {
             live.removeAll { $0.id == id }
             return
         }
-        if (failed || cancelled), live.first(where: { $0.id == id })?.running ?? true { lastEnded = now }
+        if failed || cancelled || hold != nil, live.first(where: { $0.id == id })?.running ?? true { lastEnded = now }
         var l = live.first { $0.id == id } ?? Live(id: id, name: name, path: path, started: now, received: received, total: total,
                                                     percent: percent, updated: now)
         l.incognito = incognito
@@ -154,18 +171,23 @@ extension DownloadHistory {
             (l.sampleBytes, l.sampleAt) = (received, now)
         }
         l.updated = now
-        // Paused or resumed: the wait for bytes starts again.
-        if received != l.received || (paused && !failed && !cancelled) != l.paused { l.moved = now }
+        // Paused, resumed or kept: the wait for bytes starts again.
+        if received != l.received || hold != l.hold || (paused && !failed && !cancelled) != l.paused { l.moved = now }
         l.name = name
-        if !path.isEmpty { l.path = path }
+        if !path.isEmpty {
+            l.path = path
+            given.release(path)
+        }
         l.received = received
         l.total = total
         l.percent = percent
         l.failed = failed
         l.cancelled = cancelled
+        l.isWebKit = webKit[id] != nil
         l.paused = paused && !failed && !cancelled
-        // A paused download has no speed; it starts measuring again when it resumes.
-        if l.paused { (l.bytesPerSecond, l.sampleAt) = (nil, .distantPast) }
+        l.hold = failed || cancelled ? nil : hold
+        // A paused or held download has no speed; it starts measuring again when it resumes.
+        if l.paused || l.hold != nil { (l.bytesPerSecond, l.sampleAt) = (nil, .distantPast) }
         if let i = live.firstIndex(where: { $0.id == id }) { live[i] = l } else { live.append(l) }
     }
 
@@ -179,13 +201,38 @@ extension DownloadHistory {
 
     // MARK: Acting on a row (#272)
 
-    /// Pauses, resumes or cancels a download still in progress; Chromium's next report shows it.
+    func trackWebKit(_ id: UInt32, cancel: @escaping @MainActor () -> Void) {
+        webKit[id] = WebKitControl(cancel: cancel)
+    }
+
+    /// Normally the window has already ended the row. A closed window no longer receives
+    /// the delegate's report, but the other windows still show the download (#3137).
+    func endWebKit(_ id: UInt32, file: URL?, cancelled: Bool, profile: String) {
+        guard webKit.removeValue(forKey: id) != nil,
+              let row = live.first(where: { $0.id == id && $0.running }) else { return }
+        report(id: id, name: row.name, path: row.path, received: row.received, total: row.total, percent: row.percent,
+               complete: file != nil, cancelled: cancelled, failed: file == nil && !cancelled, incognito: row.incognito)
+        if let file { add(path: file.path, profile: profile, incognito: row.incognito) }
+    }
+
     func control(_ id: UInt32, _ action: CraDownloadControl) {
-        guard CraEngineRuntime.controlDownload(id, action: action) else {
+        if let transfer = webKit[id] {
+            guard action == .cancel, let cancel = transfer.cancel else { return }
+            // A second click while WebKit answers must reach neither engine (#3137).
+            webKit[id]?.cancel = nil
+            cancel()
+        } else if !CraEngineRuntime.controlDownload(id, action: action) {
             CraLog.note("download control: no download in progress by that id")
             return
         }
-        CraLog.note("download control: \(["pause", "resume", "cancel"][action.rawValue])")
+        CraLog.note("download control: \(["pause", "resume", "cancel", "keep", "discard"][action.rawValue])")
+    }
+
+    /// Keep or Discard on a held download's row (#3051), only for the reason the row showed: once a dangerous file is
+    /// kept it may still be held as insecure, and that is another question.
+    func answer(_ shown: Live, _ answer: DownloadHold.Answer) {
+        guard let hold = shown.hold, live.first(where: { $0.id == shown.id })?.hold == hold else { return }
+        control(shown.id, answer == .keep ? .keep : .discard)
     }
 
     /// Posted with the hidden row (`object`), for the bin over each window's Library button (#1172).
@@ -239,6 +286,50 @@ extension DownloadHistory {
     private func forget(_ e: Entry) {
         entries.removeAll { $0.id == e.id }
         file.save(DownloadList.saved(entries))
+    }
+
+    /// Chrome's Delete browsing data took the download history of the profile in folder `profile`: Cra's own list
+    /// follows. The files stay.
+    func clear(_ range: BrowsingDataClear.Range, profile: String) {
+        let left = DownloadList.kept(entries.filter { !$0.incognito }, clearing: range, profile: profile)
+        let gone = entries.filter { e in !e.incognito && !left.contains { $0.id == e.id } }
+        guard !gone.isEmpty else { return }
+        drop(gone)
+        CraLog.note("download history cleared (\(gone.count) downloads)")
+    }
+
+    private func drop(_ gone: [Entry]) {
+        let ids = Set(gone.map(\.id))
+        entries.removeAll { ids.contains($0.id) }
+        for e in gone { (whereFroms[e.path], thumbnails[e.path]) = (nil, nil) }
+        thumbnailOrder.removeAll { thumbnails[$0] == nil }
+        file.saveNow(DownloadList.saved(entries))
+        for e in gone { NotificationCenter.default.post(name: Self.hidRow, object: Listed.finished(e)) }
+    }
+
+    /// Whether Clear Downloads has anything to take off this kind of window's lists.
+    func canClear(incognito: Bool) -> Bool {
+        let left = DownloadList.cleared(entries: entries, live: live, incognito: incognito)
+        return left.entries.count < entries.count || left.live.count < live.count || (!incognito && !folder.isEmpty)
+    }
+
+    /// Clear Downloads (#652): both lists empty but for what is still on its way. The files stay where they are, so the
+    /// Downloads folder's rows are left out too, or the same files would be back in the hover list at once.
+    func clearAll(incognito: Bool, now: Date = Date()) {
+        let left = DownloadList.cleared(entries: entries, live: live, incognito: incognito)
+        let keptIDs = Set(left.entries.map(\.id)), keptLive = Set(left.live.map(\.id))
+        let gone = entries.filter { !keptIDs.contains($0.id) }
+        let ended = live.filter { !keptLive.contains($0.id) }
+        live = left.live
+        if incognito {
+            hiddenThisRun.formUnion(gone.map(\.path))
+        } else {
+            folder.removeAll { $0.date.isAtOrBefore(now) }
+            folderCleared(now)
+        }
+        if !gone.isEmpty { drop(gone) }
+        for l in ended { NotificationCenter.default.post(name: Self.hidRow, object: Listed.live(l)) }
+        CraLog.note("downloads cleared: \(gone.count) finished, \(ended.count) without a file, \(left.live.filter { $0.incognito == incognito }.count) still on their way")
     }
 
     /// A row the screenshot feed put there, not a download.
@@ -352,7 +443,8 @@ final class DownloadWatchdog {
     }
 
     private func watches(_ row: DownloadList.Live) -> Bool {
-        row.running && !row.paused && ids.contains(row.id)
+        // Only Chromium can finish quietly at this path. WebKit still has its own temporary file.
+        row.running && !row.isWebKit && !row.paused && ids.contains(row.id)
     }
 
     func refresh() {

@@ -40,6 +40,19 @@ typedef NS_ENUM(NSInteger, CraDownloadState) {
     /// Chrome dropped it from its own list (an extension's chrome.downloads.erase, chrome://downloads' Remove), after
     /// its last update: Cra's rows go too (GitHub #1382).
     CraDownloadStateRemoved = 4,
+    /// Chromium has all its bytes and holds it for an answer, Keep or Discard; `hold` says why (GitHub #3051). An engine
+    /// built before this reports it in progress.
+    CraDownloadStateHeld = 5,
+};
+
+/// Why Chromium holds a download (GitHub #3051).
+typedef NS_ENUM(NSInteger, CraDownloadHold) {
+    CraDownloadHoldNone = 0,
+    /// Its page or its address isn't secure (http).
+    CraDownloadHoldInsecure = 1,
+    CraDownloadHoldDangerous = 2,
+    /// An enterprise policy blocks it: Chromium offers no Keep.
+    CraDownloadHoldBlocked = 3,
 };
 
 /// What a download's menu asks of it (GitHub #272).
@@ -47,6 +60,10 @@ typedef NS_ENUM(NSInteger, CraDownloadControl) {
     CraDownloadControlPause = 0,
     CraDownloadControlResume = 1,
     CraDownloadControlCancel = 2,
+    /// Only for a held download (GitHub #3051): an engine built before it takes these for a cancel.
+    CraDownloadControlKeep = 3,
+    /// Removes the file and drops the download from Chrome's list.
+    CraDownloadControlDiscard = 4,
 };
 
 /// Where a page's context menu opens a link that isn't for a tab.
@@ -78,6 +95,8 @@ typedef NS_ENUM(NSInteger, CraMediaSessionState) {
 };
 
 CRA_EXPORT @interface CraDownloadInfo : NSObject
+/// Unique across profiles while Cra runs and never used again, on every report of one download. Not Chromium's own
+/// number, which is per profile and what chrome.downloads shows extensions (GitHub #3052).
 @property (nonatomic) uint32_t identifier;
 @property (nonatomic, copy) NSString *url;
 @property (nonatomic, copy) NSString *fullPath;
@@ -91,6 +110,8 @@ CRA_EXPORT @interface CraDownloadInfo : NSObject
 /// The page's menu asked a place for it (Save Image As…, Save Link As…, an extension's saveAs: true): Chromium's
 /// TARGET_DISPOSITION_PROMPT. It asks where to save whatever the profile's Download location says (#2321).
 @property (nonatomic) BOOL saveAs;
+/// Why `state` is held, none otherwise. A file held twice says the other reason once the first is kept (GitHub #3051).
+@property (nonatomic) CraDownloadHold hold;
 @end
 
 /// The connection of the page on screen (Chromium's SSL status of the visible navigation entry).
@@ -169,6 +190,9 @@ CRA_EXPORT @interface CraSSLStatus : NSObject
 /// opens the pane once Chromium's call has returned.
 - (BOOL)browser:(CraBrowser *)browser opensSplitForDownloadURL:(NSString *)url
   clickModifiers:(NSUInteger)clickModifiers clickAge:(NSTimeInterval)clickAge;
+/// The page's context menu copied a link: Copy Link Address, or Copy Link to Highlight (#3156). Chromium copies it;
+/// its own "Link copied" toast is off (runMessageLoop's --disable-features), so the app says so in its own.
+- (void)browserCopiedLink:(CraBrowser *)browser;
 /// The page's context menu on an image: Capture Image… at `point` (page points from the top
 /// left). Without it the menu has no such item.
 - (void)browser:(CraBrowser *)browser requestsCaptureOfImageAt:(NSPoint)point;
@@ -773,7 +797,8 @@ CRA_EXPORT @interface CraEngineRuntime : NSObject
 + (void)setAppLinkHandler:(BOOL (^)(CraBrowser *browser, NSString *url, BOOL userGesture))handler;
 /// While the app-link handler runs (GitHub #785): the origin that started the address it is asked about, serialized
 /// ("https://zoom.us", "chrome-extension://<id>"; an extension's chrome.tabs.update is the extension's own), nil when
-/// there is none. Chrome's dialog names it and remembers "Always allow" for it.
+/// there is none. A sandboxed frame's is the site it came from, never rememberable. Chrome's dialog names it and
+/// remembers "Always allow" for it.
 + (nullable NSString *)appLinkInitiatingOrigin;
 /// Whether Chrome may remember "Always allow" for that origin (a potentially trustworthy one).
 + (BOOL)appLinkOriginIsRememberable;
@@ -798,8 +823,13 @@ CRA_EXPORT @interface CraEngineRuntime : NSObject
 /// Image As…, Save Link As…, an extension's saveAs: true), which opens the save panel as in Chrome (#2321).
 + (void)setSaveAsDownloadDestinationHandler:(void (^)(NSString * _Nullable profilePath, NSString *suggestedName, BOOL saveAs,
                                                       void (^completion)(NSString * _Nullable path)))handler;
+/// A download's progress while no page can tell of it (`browser:didUpdateDownload:`): the page that started it and the
+/// profile's last used page are both closed. `incognito`: it is off the record. On the main thread. Engine -47 and later:
+/// ask respondsToSelector: first.
++ (void)setPagelessDownloadHandler:(void (^)(CraDownloadInfo *download, BOOL incognito))handler;
 /// Pauses, resumes or cancels a download still in progress, from its row's menu (GitHub #272); NO
-/// when Chromium has no download in progress by that id. Its next update reports the change.
+/// when Chromium has no download in progress by that id. Its next update reports the change. Keep and
+/// Discard answer a held one, and are NO for any other (GitHub #3051).
 + (BOOL)controlDownload:(uint32_t)identifier action:(CraDownloadControl)action;
 /// Renderer trouble and failed loads, for Cra's performance recorder (GitHub #91): `kind` is
 /// terminated, unresponsive, responsive or loadError; `detail` how it ended or the net error
@@ -991,6 +1021,12 @@ CRA_EXPORT @interface CraEngineRuntime : NSObject
 /// Whether a profile (nil is Default) has loaded in this session: 2 ready, 1 loading (its prefs are being
 /// read), 0 not asked for, so nothing in this process has its Preferences file open.
 + (NSInteger)loadStateOfProfile:(nullable NSString *)profilePath;
+/// Whether a loaded profile has a page open: a tab, a popup, an extension's window. A spare page doesn't count.
++ (BOOL)profileHasPages:(nullable NSString *)profilePath;
+/// Ends the extensions' processes of a loaded profile with no page open (#3000). The IDs it put to rest: none with a page
+/// open or none running. No setting changes, and they are back before the profile's next page loads. An extension with
+/// something in chrome.storage.session (an unlocked password manager) stays up.
++ (NSArray<NSString *> *)restExtensionsInProfile:(nullable NSString *)profilePath;
 /// The sites installed as apps in a loaded profile (nil is Default): id, name, startURL, scope (Discussion #470).
 + (NSArray<NSDictionary<NSString *, id> *> *)installedAppsForProfile:(nullable NSString *)profilePath;
 /// Removes an installed app and its launcher. `completion` (main queue) says whether it went.
@@ -1039,6 +1075,14 @@ FOUNDATION_EXTERN NSString *_Nullable CraAttachChildWindow(NSWindow *parent, NSW
 FOUNDATION_EXTERN NSString *_Nullable CraCallAttachChildWindow(IMP original, NSWindow *parent, NSWindow *_Nullable child,
                                                                NSInteger place)
     NS_SWIFT_NAME(craCallAttachChildWindow(_:_:_:_:));
+
+/// `app` sends `action` through `superclass`'s own `sendAction:to:from:` (what `super` does in an override; NSApplication for AppKit's), with an
+/// exception the action raises caught: its name and reason, or nil when nothing threw; `sent` is then the answer. Writing
+/// Tools raised from a page's menu when the text it was opened for was gone, and Cra quit (crash-writing-tools-no-view).
+/// Swift can't catch it.
+FOUNDATION_EXTERN NSString *_Nullable CraSendActionCatching(NSApplication *app, Class superclass, SEL action,
+                                                            id _Nullable target, id _Nullable sender, BOOL *sent)
+    NS_SWIFT_NAME(craSendActionCatching(_:_:_:_:_:_:));
 
 /// Crash reports name the Objective-C exception that stopped Cra (crash-window-layout-exception): takes over AppKit's
 /// +[NSApplication _crashOnException:] and ends the app with the exception's name, reason and thrown-at frames as its

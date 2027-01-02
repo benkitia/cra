@@ -125,8 +125,8 @@ final class ShinyToast {
     private var swipe = ToastSwipe()
     private var action: Action?
     /// The whole toast is a button (Arc's "New Tab Created" opens its tab, #543): a click anywhere on it
-    /// runs this. Arc 1.173.1 (20 Nov 2026, live): the pointing hand over it and no change to its fill; after
-    /// the click the tab is in front and the toast stays, going on its time.
+    /// runs this. Arc 1.173.1 (20 Nov 2026, live): the pointing hand over it and no change to its fill. Arc's
+    /// stays up after the click. Here it stays unless this dismisses it, as "New Tab Created" does (#3308, Victor 1 Jan 2027).
     private var onTap: (() -> Void)?
     /// The toast up now opens something when clicked: a toast with nothing to open replaces it.
     var isTappable: Bool { isShown && onTap != nil }
@@ -615,7 +615,7 @@ final class ShinyToast {
             return
         }
         guard var action else {
-            // A toast that is a button: anywhere on the pill, and it stays up (Arc).
+            // A toast that is a button: anywhere on the pill. It stays up unless what it runs dismisses it.
             guard let tap = onTap, pill.bounds.contains(local) else { return }
             tap()
             return
@@ -771,10 +771,21 @@ final class ShinyToast {
     /// 40 % on a dark toast or a white one from 40 % to 20 % on a light one, a black outline at 30 %.
     static func colors(_ theme: SpaceTheme) -> Colors { colors(ToastTones(colors: theme.shown.colors)) }
 
+    /// Little Arc's own toast (#3059: in the space's hue with that setting on).
+    static func colors(_ t: LittleFixedTones) -> Colors { (.clear, color(t.toastTop), color(t.toastBottom), color(t.toastEdge), .white) }
+
+    private static func color(_ c: RGB, _ alpha: Double = 1) -> NSColor { NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: alpha) }
+
+    /// The gradient's top as "#RRGGBB", for scenarios.
+    var debugFill: String {
+        guard isShown, let c = colors?.top.usingColorSpace(.sRGB) else { return "none" }
+        let channels = [c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", channels[0], channels[1], channels[2])
+    }
+
     static func colors(_ tones: ToastTones) -> Colors {
-        func color(_ c: RGB, _ alpha: Double = 1) -> NSColor { NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: alpha) }
-        return (color(tones.layer.color, tones.layer.opacity), color(tones.sheen, tones.sheenTop), color(tones.sheen, tones.sheenBottom),
-                color(.black, ToastTones.outlineOpacity), color(tones.text))
+        (color(tones.layer.color, tones.layer.opacity), color(tones.sheen, tones.sheenTop), color(tones.sheen, tones.sheenBottom),
+         color(.black, ToastTones.outlineOpacity), color(tones.text))
     }
 }
 

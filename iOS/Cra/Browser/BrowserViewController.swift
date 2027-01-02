@@ -265,6 +265,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
                                   incognito: page.isIncognito)
         if MobilePageFrame.moves(from: page.webView.frame, to: frame) { page.webView.frame = frame }
         updatePageInsets(page)
+        page.room = (sideRailFrames?.page ?? view.bounds).size
     }
 
     /// The shown page's height, its load or its site's switch changed: its view runs under the
@@ -359,6 +360,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     var pagePinchAction: MobilePagePinch.Action?
     /// The fingers have come together enough for the page to follow them.
     var pagePinchUnderWay = false
+    /// The page has let go of the fingers: its own pinch to zoom has started (`MobilePagePinch.isOurs`, #3013).
+    var pagePinchIsOurs = false
     var barSwipePullsSearch = false
     /// How far up the search sheet is being pulled out of the pill, while it is (#623).
     var searchPull: CGFloat?
@@ -537,6 +540,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         center.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(leaveForBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         Self.saveFakeShareForTest()
+        center.addObserver(self, selector: #selector(memoryRanLow), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         center.addObserver(self, selector: #selector(performLaunchAction), name: LaunchAction.notification, object: nil)
         center.addObserver(self, selector: #selector(faviconsChanged), name: FaviconStore.didChange, object: nil)
         center.addObserver(self, selector: #selector(syncedSidebarChanged), name: SyncedSidebar.changed, object: nil)
@@ -1037,7 +1041,6 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         // from the pill on the way up.
         let pulled = pull.map { MobileSwipe.searchPullProgress(dragUp: $0) }
         bar.controlsVisibility = isSearching ? 0 : 1 - (pulled ?? 0)
-        placeCoachMark()
 
         sheet.rowsInView = MobileSearchSheet.rowsInView(screenHeight: bounds.height, keyboardHeight: keyboard, safeTop: safeTop)
         let top = isSearching ? currentTop : barEdgeY - max(0, pull ?? 0)
@@ -1054,6 +1057,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         let fieldOpenness = drawer.fieldOpenness(isSearching: isSearching, pulled: pulled)
         sheet.fieldOpenness = fieldOpenness
         sheet.listOpenness = drawer.listOpenness(fieldOpenness: fieldOpenness, drawerProgress: drawerProgress)
+        // After the sheet has its new place: before it, turning the phone left the mark where the upright sheet had been.
+        placeCoachMark()
         traceNewTabDrawer()
         dismissArea.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, top))
         placeLoadingLine()
@@ -1818,6 +1823,12 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         refreshTabStack()
     }
 
+    /// Opens a link another app sent, in an ordinary tab: the last search may have been a private one.
+    func openFromOutside(_ address: String) {
+        incognitoSearch = false
+        open(address)
+    }
+
     /// The tab's page, following the app's site settings.
     func page(for tab: MobileTab) -> WebPage {
         let page = store.page(for: tab)
@@ -1837,6 +1848,13 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// the tab was (#656), or its address.
     func startContent(of page: WebPage, for tab: MobileTab) {
         guard page.webView.url == nil, !page.isBrowsing, !page.webKitOwnsInitialNavigation, !page.isLocked else { return }
+        // A page let go when memory was low: its sites' session first, so they find it as they load (`MobilePageMemory`).
+        if #available(iOS 26, *), let session = store.takeSession(of: tab.id) {
+            let wait = MobileAnswerInTime<Void>(within: MobilePageMemory.answersWithin) { [weak self, weak page] _ in
+                if let self, let page { self.startContent(of: page, for: tab) }
+            }
+            return page.webView.restoreData(session) { _ in wait.answer(()) }
+        }
         page.restoresAtTop = false
         if let request = MobileBrowseForMe.request(fromTabAddress: tab.url) {
             browse(for: request, in: page)
@@ -2022,7 +2040,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         // Every page has its card, a private one too: it shrinks into it.
         let onRow = store.selected != nil
         // Private tabs have their site's icon too (kept in memory only), and a frosted card at rest.
-        switcher.setTabs(tabs.map(card(for:)), focus: focus)
+        switcher.setTabs(tabs.map(card(for:)), focus: focus, pictures: cardPictures)
         showFavorites(in: switcher)
         switcher.expandedID = onRow ? selected : nil
         // A private page fades into its blurred card as the row opens; no other private card does.
@@ -2697,11 +2715,14 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     }
 
     func menuState(for page: WebPage) -> PageMenuState {
-        let host = page.webView.url?.host.map(MobileSettings.siteKey) ?? ""
+        // Not the next page's while it is still on its way.
+        let address = ShownPageAddress.whileLoading(page.webView.url, page: page.webView.backForwardList.currentItem?.url,
+                                                    isLoading: page.webView.isLoading)
+        let host = address?.host.map(MobileSettings.siteKey) ?? ""
         return PageMenuState(host: host, canGoBack: page.webView.canGoBack, canGoForward: page.webView.canGoForward,
                              zoom: page.zoom, isDesktopSite: page.wantsDesktopSite,
                              canSummarize: BrowseForMe.isOffered, blockedCount: page.blockedCount,
-                             isFavorite: page.webView.url.map { favorites.value.contains($0.absoluteString) } ?? false,
+                             isFavorite: address.map { favorites.value.contains($0.absoluteString) } ?? false,
                              pinMenu: pinMenuModel(for: page),
                              isTranslated: page.isTranslated, isReader: readerView != nil)
     }

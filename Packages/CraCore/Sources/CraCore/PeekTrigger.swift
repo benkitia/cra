@@ -9,11 +9,12 @@ import Foundation
 /// the Peek loads in it; a click with held keys there goes where WindowLinkClick says (Arc 1.178, #1771).
 public enum PeekTrigger {
     /// `newTab`: the page asked for a new tab (target=_blank, window.open without features).
+    /// `forceClick`: the Shift-click is a force click's (ForceClickPeek), which has a switch of its own.
     /// `fromPinned`: a pinned tab or favorite.
-    public static func opens(_ url: String, from page: String, shiftClick: Bool, newTab: Bool, fromPinned: Bool,
+    public static func opens(_ url: String, from page: String, shiftClick: Bool, forceClick: Bool = false, newTab: Bool, fromPinned: Bool,
                              settings: AppSettings) -> Bool {
         guard SiteKey.site(of: url) != nil else { return false }
-        if shiftClick { return settings.peekOnShiftClick }
+        if shiftClick { return forceClick ? settings.peekOnForceClick : settings.peekOnShiftClick }
         // Another host, not another site: Arc peeks from pin.lvh.me to away.lvh.me (GitHub #139).
         return settings.peekLinksToOtherSites && (settings.peekInEveryTab || fromPinned)
             && (newTab || PinnedNavigation.linkLeavesHost(url, from: page))
@@ -57,5 +58,13 @@ public enum PeekTrigger {
     public static func leavesPeek(_ url: String, shiftClick: Bool, newTab: Bool) -> Bool {
         guard newTab, !shiftClick, let scheme = URL(string: url)?.scheme?.lowercased() else { return false }
         return ["http", "https", "file"].contains(scheme)
+    }
+
+    /// Whether the page a Peek's page made with window.open, and holds on to, is the one its tab shows (#3020): what
+    /// leaves the Peek for a tab (`leavesPeek`) does so as that page, with its opener, so it can answer the page that
+    /// opened it and close itself (Autotask's Forward window). Loaded afresh, window.close() was refused and an empty
+    /// tab stayed. Not when the click's keys send the link elsewhere (`keysDecide`: WindowLinkClick has an outcome).
+    public static func keepsOpenedPage(_ url: String, keysDecide: Bool) -> Bool {
+        !keysDecide && leavesPeek(url, shiftClick: false, newTab: true)
     }
 }

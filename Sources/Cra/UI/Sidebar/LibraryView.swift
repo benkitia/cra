@@ -54,7 +54,8 @@ final class LibraryView: NSView {
         rail.onPick = { actions.showLibrary($0) }
         rail.onBack = { actions.closeLibrary() }
         rail.onGift = { actions.shareCra() }
-        rail.pageMenu = { [store, weak self] p in LibraryListView.pageMenu(p, store: store, profile: (self?.window?.windowController as? MainWindowController)?.profileDirectoryName, window: self?.window) }
+        let incognito = ui.isIncognito
+        rail.pageMenu = { [store, weak self] p in LibraryListView.pageMenu(p, store: store, incognito: incognito, profile: (self?.window?.windowController as? MainWindowController)?.profileDirectoryName, window: self?.window) }
         list.onEscape = { [weak self] in self?.escapeInLibrary() }
         addSubview(rail)
         addSubview(list)
@@ -560,7 +561,7 @@ private final class LibraryListView: NSView, NSTextFieldDelegate, NSTableViewDat
         guard let cell = table.view(atColumn: 0, row: i, makeIfNecessary: true) as? LibraryItemCell else { return "no cell" }
         let shown = cell.debugHoverMore()
         let items = cell.downloadMenu()?.items.map { $0.isSeparatorItem ? "|" : $0.title } ?? []
-        return "more=\(shown ? 1 : 0) menu=\(items.joined(separator: ", ")) tip=\(cell.debugTip) icon=\(cell.debugIcon)"
+        return "more=\(shown ? 1 : 0) menu=\(items.joined(separator: ", ")) tip=\(cell.debugTip) icon=\(cell.debugIcon)\(cell.debugAnswers)"
     }
 
     /// Scenarios (#1172): over 2.5 s of a running download, how many tip anchors left the window (each one restarts the
@@ -1034,13 +1035,19 @@ private final class LibraryListView: NSView, NSTextFieldDelegate, NSTableViewDat
 
     /// A rail button's right-click: Media's folders (Arc's Library button menu), and what Cra's ⋯
     /// held before Arc's Filter took its place (Open Downloads Folder, Clear Archive).
-    static func pageMenu(_ page: LibraryPage, store: SidebarStore, profile: String?, window: NSWindow?) -> NSMenu? {
+    static func pageMenu(_ page: LibraryPage, store: SidebarStore, incognito: Bool, profile: String?, window: NSWindow?) -> NSMenu? {
         switch page {
         case .media: return mediaFoldersMenu(store)
         case .downloads:
             let m = NSMenu()
+            m.autoenablesItems = false
             MenuItems.add(m, L10n.tr("Open Downloads Folder")) {
                 NSWorkspace.shared.open(DownloadDestinations.folder(profileID: DownloadDestinations.profileID(profilePath: profile)))
+            }
+            m.addItem(.separator())
+            // Beside Clear Archive of the Archived Tabs button: both empty their page (#652, not in Arc).
+            MenuItems.add(m, L10n.tr("Clear Downloads"), enabled: DownloadHistory.shared.canClear(incognito: incognito)) {
+                SidebarMenus.confirmClearDownloads(incognito: incognito, in: window)
             }
             return m
         case .archive:
@@ -1364,6 +1371,8 @@ private final class LibraryItemCell: NSView, NSDraggingSource {
     private let restoreButton = LibraryRowAction(symbol: "arrow.uturn.backward", label: L10n.tr("Restore"))
     /// A download's ••• on hover (Arc 1.17x, #649): Arc's row menu from a click, as a right-click gives it.
     private let moreButton = LibraryRowAction(symbol: "ellipsis", label: L10n.tr("More"))
+    /// A held download's Keep and Discard (#3051), there without the pointer.
+    private let answers = DownloadHoldAnswersView()
     private var listed: DownloadHistory.Listed?
     private var downAt: NSPoint?
     private var hovering = false { didSet { if hovering != oldValue { refreshHover(); needsLayout = true } } }
@@ -1386,7 +1395,7 @@ private final class LibraryItemCell: NSView, NSDraggingSource {
         card.addSubview(progressBadge)
         card.addSubview(title)
         card.addSubview(detail)
-        [binButton, restoreButton, moreButton].forEach(card.addSubview)
+        [binButton, restoreButton, moreButton, answers].forEach(card.addSubview)
     }
 
     /// The download's menu, as the ••• and a right-click show it (DownloadRowMenu, Arc's Download Context Menu).
@@ -1410,6 +1419,8 @@ private final class LibraryItemCell: NSView, NSDraggingSource {
     /// Scenarios (#1172): what stands in the row's tile, a running download's ring or the file's picture.
     var debugIcon: String { progressBadge.isHidden ? "file" : "ring \(Int(progressBadge.side))pt" }
 
+    var debugAnswers: String { answers.debugReadout }
+
     /// Scenarios: an archived row's Restore, as its click sends it.
     func debugRestore() { restore?() }
 
@@ -1424,6 +1435,7 @@ private final class LibraryItemCell: NSView, NSDraggingSource {
         listed = nil
         isDownloadRow = false
         progressBadge.isHidden = true
+        answers.show(nil, dark: colors.isDark)
         self.preview = preview
         self.restore = restore
         self.remove = remove
@@ -1471,6 +1483,7 @@ private final class LibraryItemCell: NSView, NSDraggingSource {
             }
             detail.stringValue = DownloadRow.subtitle(l.row, now: Date())
         }
+        answers.show(listed.live, dark: colors.isDark)
         progressBadge.isHidden = progress == nil
         if let progress { progressBadge.set(progress: progress) }
         if progress != nil {
@@ -1530,11 +1543,16 @@ private final class LibraryItemCell: NSView, NSDraggingSource {
         binButton.isHidden = !showsButtons
         restoreButton.isHidden = !showsButtons
         // Downloads uses the same trailing slot for its menu (#649).
-        let showsMore = hovering && isDownloadRow && listed != nil
-        moreButton.frame = restoreButton.frame
+        let showsMore = hovering && isDownloadRow && listed != nil && listed?.live?.hold?.showsMore != false
+        // A held one's answers keep their place; the ••• comes in beside them (DownloadHold.showsMore).
+        let answersWidth = answers.width
+        answers.frame = NSRect(x: card.bounds.width - DownloadsTrayRow.cancelInset - answersWidth, y: (h - DownloadHoldButtons.height) / 2,
+                               width: answersWidth, height: DownloadHoldButtons.height)
+        moreButton.frame = answers.isHidden ? restoreButton.frame
+            : restoreButton.frame.offsetBy(dx: answers.frame.minX - DownloadHoldButtons.gap - restoreButton.frame.maxX, dy: 0)
         moreButton.isHidden = !showsMore
         // HStack(spacing: 10) ends in a Spacer, so the text stops 10 + 8 pt short of the edge.
-        let end = showsButtons ? binButton.frame.minX - 4 : showsMore ? moreButton.frame.minX - 8 : card.bounds.width - 18
+        let end = showsButtons ? binButton.frame.minX - 4 : showsMore ? moreButton.frame.minX - 8 : !answers.isHidden ? answers.frame.minX - 8 : card.bounds.width - 18
         let tx = x + t + 10, tw = max(0, end - tx)
         // Arc centres the 17 and 15 pt lines with 2 pt between them.
         let top = (h - 34) / 2

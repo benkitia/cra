@@ -21,8 +21,7 @@ final class SidebarStore {
     /// Profiles besides Default, in the order they were made.
     private(set) var profiles: [BrowserProfile] = []
 
-    /// Tab containers (#1535), in the order menus list them: each keeps its tabs' cookies and storage apart.
-    /// The tab containers (#1535): Firefox's four until the person changes the list (on by default, Victor 14 Dec 2026).
+    /// Tab containers (#1535) in menu order, each with its own cookies: Firefox's four until changed (on by default, Victor 14 Dec 2026).
     var tabContainers: [TabContainer] = TabContainer.starters()
     /// Whether the list is the person's own (changed, or a tab put in one), and so saved in sidebar.json.
     var tabContainersChanged = false
@@ -234,7 +233,8 @@ final class SidebarStore {
     var favoritesClosedWithCmdW: Set<UUID> = []
     /// The Today copies made this session of each pinned tab or favorite for a split, oldest first (`paneID(for:in:)`).
     @ObservationIgnored private var splitCopies: [UUID: [UUID]] = [:]
-
+    /// The New Tabs chrome://newtab was typed for (Discussion #1653). Left out of `document`, so never saved.
+    var homeAddressTabs: Set<UUID> = []
     /// Link groups that lost a row since the last change.
     private var linkGroupsToCheck: Set<UUID> = []
 
@@ -681,8 +681,10 @@ extension SidebarStore {
         for k in kids { copySubtree(k, into: it.id, copies: &copies) }
     }
 
+    private var savedPrefs: WindowPrefs { prefs.saved(lastUsed: lastNormalWindowID) }
+
     func savePrefsIfChanged() {
-        let clean = prefs.withoutIncognito
+        let clean = savedPrefs
         guard clean != lastSavedPrefs else { return }
         lastSavedPrefs = clean
         schedulePrefsSave()
@@ -713,7 +715,7 @@ extension SidebarStore {
     private func schedulePrefsSave(delay: TimeInterval = 0.4) {
         prefsStore.save(delay: delay) { [weak self] in
             guard let self, !keepsSavedWindows else { return nil }
-            let clean = self.prefs.withoutIncognito
+            let clean = self.savedPrefs
             self.lastSavedPrefs = clean
             return clean
         }
@@ -766,7 +768,7 @@ extension SidebarStore {
     func saveAll(after previous: QuitSave? = nil) -> QuitSave {
         waitForSecondaryLoad()
         archiveChanged = false
-        let cleanPrefs = prefs.withoutIncognito
+        let cleanPrefs = savedPrefs
         lastSavedPrefs = cleanPrefs
         let sidebar = sidebarFile.saveNow(document, key: documentKey, after: previous?.sidebar)
         let savedArchive = archiveFile.saveNow(archive, version: archiveVersion, after: previous?.archive)
@@ -915,9 +917,11 @@ extension SidebarStore {
     }
 
     /// Arc's "When opening Arc, restore windows from previous session" turned off: launch keeps
-    /// one window, the one in use last (a normal one when that was a Blank or incognito window).
+    /// one window, the one in use last (a normal one when that was a Blank or incognito window). At launch that is the
+    /// one windows.json names; the store itself starts on the first (#3106).
     func keepOnlyActiveWindow() {
-        let keep = prefs.windows.first { $0.id == activeWindowID && !isStandalone(window: $0.id) }
+        let last = prefs.lastUsedWindow ?? activeWindowID
+        let keep = prefs.windows.first { $0.id == last && !isStandalone(window: $0.id) }
             ?? prefs.windows.first { !isStandalone(window: $0.id) } ?? prefs.windows.first
         guard let keep else { return }
         for w in prefs.windows where w.id != keep.id { removeWindow(w.id) }
@@ -1404,6 +1408,10 @@ extension SidebarStore {
         }
     }
 
+    /// Whether `id`, a folder, a group, a row in one or a section, is where folders sit on cards (AppSettings.cards(inToday:)).
+    /// A group just removed counts as Today's: its extension still has to hear that it went (EngineTabGroups).
+    func cards(for id: UUID) -> Bool { settings.cards(inToday: !isPinned(id)) }
+
     func isFavorite(_ id: UUID) -> Bool {
         if case .favorites? = rootContainer(of: id) { return true }
         return false
@@ -1690,7 +1698,7 @@ extension SidebarStore {
         if let url, !url.isEmpty, url != "about:blank" {
             t.url = url
             // A pinned tab that never had a page (a new pane of a pinned split) takes its first one as home.
-            if !isPinned(id) || t.savedURL.isEmpty || t.savedURL == "about:blank" { t.savedURL = url }
+            if !isPinned(id) || EmptyTab.waitsForPage(url: t.savedURL, pinned: true, inSplit: splitContaining(id) != nil) { t.savedURL = url }
             t.faviconKey = FaviconKey.key(after: t.faviconKey, goingTo: url)
         }
         if let liveURL = t.liveItemURL, LiveItemPage.shows(t.url, item: liveURL) {
@@ -1887,17 +1895,12 @@ extension SidebarStore {
         }
         var split = SidebarItem.split(parent: parent)
         split.title = original.title
+        let containers = paneContainers(under: parent)
         var copies: [UUID: UUID] = [:]
         for pane in original.children {
             guard let t = items[pane]?.tab else { continue }
-            var copy = SidebarItem.tab(t.url, title: t.savedTitle, parent: split.id)
+            var copy = SidebarItem.splitPane(copying: t, parent: split.id, previous: selectedTabID(window: window), containers: containers)
             copy.title = items[pane]?.title
-            copy.data = .tab({
-                var c = TabData(url: t.url, title: t.savedTitle)
-                c.faviconKey = t.faviconKey
-                c.activeTabBeforeCreationID = selectedTabID(window: window)
-                return c
-            }())
             items[copy.id] = copy
             split.children.append(copy.id)
             copies[pane] = copy.id
@@ -1905,8 +1908,7 @@ extension SidebarStore {
         guard !split.children.isEmpty, items[parent] != nil else { return nil }
         var s = SplitData()
         s.orientation = data.orientation
-        s.emoji = data.emoji
-        s.symbol = data.symbol
+        s.icon = data.icon
         s.widthFactors = Dictionary(uniqueKeysWithValues: data.widthFactors.compactMap { k, v in copies[k].map { ($0, v) } })
         s.grid = data.grid
         s.stacks = data.stacks.map { st in
@@ -1961,7 +1963,8 @@ extension SidebarStore {
     /// What the iPhone asked for through sync (PhonePins.plan, SettingsSyncService): each pinned tab at the end of its
     /// Space's pinned tabs or folder, as Arc puts a pin made on the phone, each tab it unpinned archived as
     /// unpinning it here would, and each tab it left at the top of a Space's Today, following the phone's page after.
-    /// A Today tab removed there is archived, and a tab named there takes the name (#2866).
+    /// A Today tab removed there is archived, and a tab named there takes the name (#2866). A folder renamed, moved to
+    /// another Space or deleted there goes as by its own menu here.
     func applyPhonePins(_ steps: [PhonePins.Step]) {
         var added = false
         var unpinned: [UUID] = []
@@ -1975,6 +1978,13 @@ extension SidebarStore {
                 unpinned.append(id)
             case .rename(let id, let title):
                 rename(id, to: title)
+            case .moveFolder(let id, let space):
+                moveTab(id, toSpace: space)
+            case .deleteFolder(let id):
+                // The tabs removed before it go first, so ⇧⌘T's folder doesn't hold them.
+                archiveTabs(unpinned, reason: .manual)
+                unpinned = []
+                deleteFolder(id)
             case .today(let item):
                 // A tab the phone left (u/VonkOne, Reddit 14 Dec 2026): at the top of the Space's Today, as a new tab goes.
                 guard let parent = item.parentID, items[parent] != nil, items[item.id] == nil else { continue }
@@ -1994,9 +2004,10 @@ extension SidebarStore {
 
     /// Once at launch, after profile cleanup but before the first window or sync. A backup can
     /// still name a deleted profile. Keep the file in that case, never recreate the profile.
-    func offerSidebarRecovery(_ confirm: () -> Bool) {
+    func offerSidebarRecovery(canPrompt: Bool = true, _ confirm: () -> Bool) {
         guard let backup = sidebarBackup else { return }
-        let restores = backup.document.canRecover(deletedProfiles: ProfileCleanup.removedAtLaunch) && confirm()
+        // A headless or site app launch can't ask. Starting fresh there would sync an empty sidebar.
+        let restores = backup.document.canRecover(deletedProfiles: ProfileCleanup.removedAtLaunch) && (!canPrompt || confirm())
         // Until the answer windows.json stays the old sidebar's (keepsSavedWindows).
         sidebarBackup = nil
         guard restores else { return schedulePrefsSave() }
@@ -2007,7 +2018,7 @@ extension SidebarStore {
         for id in items.all.keys { items[id] = nil }
         installInitialSidebar(backup.document, windows: backup.windows)
         sidebarFile.saveNow(document)
-        prefsStore.saveNow(prefs.withoutIncognito)
+        prefsStore.saveNow(savedPrefs)
     }
 
     /// The sidebar another Mac wrote to the sync folder (SettingsSyncService), in place of this
@@ -2054,8 +2065,8 @@ extension SidebarStore {
         NotificationCenter.default.post(name: Self.documentReplaced, object: self)
     }
 
-    /// What goes to disk: everything but incognito windows' spaces and tabs. Blank Windows'
-    /// spaces go too, outside `spaceOrder`.
+    /// What goes to disk: everything but incognito windows' spaces and tabs, and the empty New Tabs chrome://newtab was
+    /// typed for (`homeAddressTabs`). Blank Windows' spaces go too, outside `spaceOrder`.
     var document: SidebarDocument { document(withItems: true) }
 
     /// What `document` is made of: the same key, the same document, without building its items
@@ -2065,10 +2076,12 @@ extension SidebarStore {
         var itemChanges: Int
         var rest: SidebarDocument
         var incognito: Set<UUID>
+        var homeAddressTabs: Set<UUID>
     }
 
     var documentKey: DocumentKey {
-        DocumentKey(itemChanges: items.changeCount, rest: document(withItems: false), incognito: incognitoSpaceIDs)
+        DocumentKey(itemChanges: items.changeCount, rest: document(withItems: false), incognito: incognitoSpaceIDs,
+                    homeAddressTabs: homeAddressTabs)
     }
 
     private func document(withItems: Bool) -> SidebarDocument {
@@ -2083,7 +2096,13 @@ extension SidebarStore {
             return s
         }
         let blank = blankSpaceIDs.compactMap { spaces[$0] }.sorted { $0.createdAt < $1.createdAt }
-        let kept: [SidebarItem] = !withItems ? [] : hidden.isEmpty ? Array(items.values) : items.values.filter { !hidden.contains($0.id) }
+        var kept: [SidebarItem] = !withItems ? [] : hidden.isEmpty ? Array(items.values) : items.values.filter { !hidden.contains($0.id) }
+        // Saved, one came back as a blank tab when Cra ended without its quit's last step (Chromium's shutdown watchdog, a crash).
+        let homeTabs = withItems ? homeAddressTabs.filter { items[$0]?.isEmptyTab == true } : []
+        if !homeTabs.isEmpty {
+            kept.removeAll { homeTabs.contains($0.id) }
+            for i in kept.indices where kept[i].children.contains(where: homeTabs.contains) { kept[i].children.removeAll(where: homeTabs.contains) }
+        }
         var doc = SidebarDocument(version: 1, spaceOrder: spaceOrder, spaces: saved + blank, items: kept,
                                   profiles: profiles, profileFavorites: profileFavorites.isEmpty ? nil : profileFavorites,
                                   defaultProfileName: defaultProfileName)
@@ -2278,6 +2297,8 @@ extension SidebarStore {
         if fromParent != newParent, let from = fromParent, let live = liveFolder(containing: from) { hideLiveItem(id, in: live.id) }
         let oldIndex = fromParent.flatMap { items[$0]?.children.firstIndex(of: id) }
         let wasPinned = fromParent.map { if case .pinned? = rootContainerKind($0) { return true } else { return false } } ?? false
+        // A pinned tab or a favorite has its page already and keeps it wherever it is put: only a tab from Today gets one.
+        let hadHome = wasPinned || fromParent.map { if case .favorites? = rootContainerKind($0) { return true } else { return false } } ?? false
         let previousAskProfiles = askProfileOwnership(of: it.isTab ? [id] : tabs(under: id).map(\.id))
         defer { notifyAskProfileChanges(previousAskProfiles) }
         // A link group lives in Today as Dia's do (LinkGroupFolder); any other folder dropped there unpacks, unless
@@ -2309,7 +2330,7 @@ extension SidebarStore {
             // Moving into a pinned section makes the current page the home.
             let kind = rootContainerKind(newParent)
             switch kind {
-            case .pinned, .favorites: t.makeCurrentPageHome()
+            case .pinned, .favorites: if !hadHome { t.makeCurrentPageHome() }
             default: break
             }
             it.data = .tab(t)
@@ -2318,7 +2339,7 @@ extension SidebarStore {
         for (folder, profile) in previousProfiles where profileDirectoryName(item: folder) != profile {
             invalidateLiveFolder(folder)
         }
-        if it.isSplit, isPinned(newParent) {
+        if it.isSplit, !hadHome, isPinned(newParent) {
             // A pinned split keeps each pane's page as that pane's home.
             for c in it.children {
                 guard var pane = items[c], var t = pane.tab else { continue }
@@ -2330,6 +2351,17 @@ extension SidebarStore {
         if let from = fromParent, from != newParent { collapseSplitIfNeeded(from) }
         touch()
         if !wasPinned, it.isTab, it.title == nil, !isIncognito(item: id), case .pinned? = rootContainerKind(newParent) { tabPinned(id) }
+    }
+
+    /// Move Tab Up / Down (#3087, TabReorder): the row the tab is in goes one place in its own list; a pane takes its
+    /// split along. A live folder keeps its own order. False when it stays where it is.
+    @discardableResult
+    func moveRow(of tab: UUID, down: Bool) -> Bool {
+        let row = splitContaining(tab)?.id ?? tab
+        guard let list = items[row]?.parentID, liveFolder(containing: row) == nil,
+              let gap = TabReorder.gap(for: row, in: items[list]?.children ?? [], down: down) else { return false }
+        moveItem(row, to: list, index: gap)
+        return true
     }
 
     /// Moves several items so they end up next to each other, in the given
@@ -2377,6 +2409,12 @@ extension SidebarStore {
         return parent
     }
 
+    /// The tab is empty and takes the next page asked for (EmptyTab): not a Favorite kept at about:blank (#3237).
+    func waitsForPage(_ id: UUID) -> Bool {
+        guard let tab = items[id]?.tab else { return false }
+        return EmptyTab.waitsForPage(url: tab.url, pinned: isPinned(id), inSplit: splitContaining(id) != nil)
+    }
+
     /// The panes shown when `tabID` is selected: its split's children in pane
     /// order, or just the tab itself.
     /// The most panes a split holds: Arc's four, or eight with Settings ▸ Links ▸ "More than four
@@ -2392,6 +2430,11 @@ extension SidebarStore {
     func visiblePaneTabIDs(in spaceID: UUID, window: UUID? = nil) -> [UUID] {
         guard !isMakingSpace(window: window), let sel = selectedTabID(in: spaceID, window: window) else { return [] }
         return paneTabIDs(for: sel)
+    }
+
+    private func paneContainers(under parent: UUID?) -> [TabContainer] {
+        guard let parent, let space = spaceID(ofItem: parent), !isIncognito(space: space) else { return [] }
+        return containers(forSpace: space)
     }
 
     /// Put tabs into a new split, panes in the given order, at the place of
@@ -2430,8 +2473,7 @@ extension SidebarStore {
             let paneID: UUID
             if isPinned(t.id), !inPlace, let data = t.tab {
                 // Keep the pinned tab; the pane is a Today copy of its page.
-                var copy = SidebarItem.tab(data.url, title: data.savedTitle, parent: split.id)
-                copy.data = .tab({ var c = TabData(url: data.url, title: data.savedTitle); c.faviconKey = data.faviconKey; c.activeTabBeforeCreationID = t.id; return c }())
+                let copy = SidebarItem.splitPane(copying: data, parent: split.id, previous: t.id, containers: paneContainers(under: parentID))
                 items[copy.id] = copy
                 splitCopies[t.id, default: []].append(copy.id)
                 paneID = copy.id
@@ -2549,8 +2591,7 @@ extension SidebarStore {
         let from = tab.parentID
         var paneID = tabID
         if isPinned(tabID), let data = tab.tab {
-            var copy = SidebarItem.tab(data.url, title: data.savedTitle, parent: splitID)
-            copy.data = .tab({ var c = TabData(url: data.url, title: data.savedTitle); c.faviconKey = data.faviconKey; c.activeTabBeforeCreationID = tabID; return c }())
+            let copy = SidebarItem.splitPane(copying: data, parent: splitID, previous: tabID, containers: paneContainers(under: split.parentID))
             items[copy.id] = copy
             splitCopies[tabID, default: []].append(copy.id)
             paneID = copy.id
@@ -2598,7 +2639,7 @@ extension SidebarStore {
         for id in split.children.reversed() { separateFromSplit(id) }
     }
 
-    /// Arc's Change Icon… on a split (#600): an emoji or a glyph, or `.none` to take it away.
+    /// Arc's Change Icon… on a split (#600): an emoji, a glyph or a picture, or `.none` to take it away.
     func setSplitIcon(_ splitID: UUID, _ icon: SpaceIcon) {
         guard var split = items[splitID], var s = split.split else { return }
         s.icon = icon
@@ -2945,7 +2986,8 @@ extension SidebarStore {
     /// Items of one space, in sidebar order, moved together (picked tabs dropped on a space):
     /// favorites and pinned tabs join the end of their section, Today tabs lead the new Today,
     /// each keeping its order. What the space already lists stays where it is, favorites it shares (#154) too.
-    func moveTabs(_ ids: [UUID], toSpace sid: UUID, following: UUID? = nil) {
+    /// `endOfToday`: Today's go to its end, one by one, so a group that unpacks there keeps its place among them.
+    func moveTabs(_ ids: [UUID], toSpace sid: UUID, following: UUID? = nil, endOfToday: Bool = false) {
         let ids = SpaceDock.taken(ids.filter { items[$0] != nil }) { isInSpace($0, sid) }
         guard let space = spaces[sid], let first = ids.first else { return }
         let from = spaceID(ofItem: first)
@@ -2958,7 +3000,12 @@ extension SidebarStore {
         let pinned = ids.filter { !isFavorite($0) && isPinned($0) }
         moveItems(favorites, to: space.favoritesContainerID, index: nil)
         moveItems(pinned, to: space.pinnedContainerID, index: nil)
-        moveItems(ids.filter { !isFavorite($0) && !pinned.contains($0) }, to: space.todayContainerID, index: 0)
+        let todays = ids.filter { !favorites.contains($0) && !pinned.contains($0) }
+        if endOfToday {
+            for id in todays { moveItem(id, to: space.todayContainerID, index: items[space.todayContainerID]?.children.count) }
+        } else {
+            moveItems(todays, to: space.todayContainerID, index: 0)
+        }
         // A container tab dragged or moved into a space on a profile keeps its container until the person answers that
         // space's question, which comes at once (SpaceContainerRule.arrival; Discussion #1749, Victor 16 Dec 2026).
         if moved.contains(where: { spaceID(ofItem: $0) == sid && SpaceContainerRule.arrival(
@@ -2979,6 +3026,39 @@ extension SidebarStore {
             updateWindow(w.id) { $0.selectedTabPerSpace[from] = next }
             if let next, w.focusedSpaceID == from { noteShown(next, window: w.id) }
         }
+    }
+
+    /// What Turn “…” into Space would make of a folder or group, nil where it can't (FolderIntoSpace): an incognito
+    /// window or a Blank Window has no other Space to go to.
+    func spacePlan(forFolder id: UUID) -> FolderIntoSpace.Plan? {
+        guard let from = spaceID(ofItem: id), !isStandalone(space: from) else { return nil }
+        return FolderIntoSpace.plan(id, cards: cards(for: id)) { self.items[$0] }
+    }
+
+    /// Turn “…” into Space (#3239): a Space with the folder's name and icon on its Space's profile takes what the folder
+    /// holds, in order, Pinned's into Pinned and Today's into Today. The folder goes, and the window shows the new Space,
+    /// with the open tab still open when it was in the folder. `picture` reads a picture picked for the group. Returns the
+    /// new Space.
+    @discardableResult
+    func turnFolderIntoSpace(_ id: UUID, theme: SpaceTheme? = nil, window: UUID? = nil,
+                             picture: (_ key: String) -> (png: Data, inInk: Bool)? = { _ in nil }) -> UUID? {
+        guard let plan = spacePlan(forFolder: id), let from = spaceID(ofItem: id) else { return nil }
+        let w = self.window(window).id
+        let image = plan.pictureKey.flatMap(picture)
+        let made = createSpace(title: plan.title, emoji: plan.icon.emoji, symbol: plan.icon.symbol, iconImage: image?.png,
+                               tintsIconImage: image?.inInk ?? false, theme: theme, focus: false).id
+        if let profile = SpaceProfiles.forNewSpace(from: spaces[from], profiles: profiles) { setProfile(profile, forSpace: made) }
+        let open = selectedTabID(window: w)
+        moveTabs(plan.rows, toSpace: made, following: w, endOfToday: true)
+        // A ⌘-click group may have gone by itself as its last tabs left.
+        if items[id]?.children.isEmpty == true {
+            detach(id)
+            items[id] = nil
+            forgetClosedPinnedTab(id)
+        }
+        if let open, spaceID(ofItem: open) == made { selectTab(open, window: w) } else { focusSpace(made, window: w) }
+        touch()
+        return made
     }
 
     /// Arc's command bar "Move to Today in <space>": the tab goes to that space and the
@@ -3080,9 +3160,9 @@ extension SidebarStore {
     }
 
     /// Where New Group in `group`'s menu puts its group on Open folders on cards (GroupNesting.newGroup(inside:)): nil
-    /// with cards off, and in a Tidy Tabs group, a live folder or a group in favorites.
+    /// off cards, and in a Tidy Tabs group, a live folder or a group in favorites.
     func newGroupPlace(inside group: UUID) -> GroupNesting.Place? {
-        guard settings.folderCards, let sid = spaceID(ofItem: group) else { return nil }
+        guard cards(for: group), let sid = spaceID(ofItem: group) else { return nil }
         let titles = Set(items.values.compactMap { $0.isFolder && spaceID(ofItem: $0.id) == sid ? $0.title : nil })
         return GroupNesting.newGroup(inside: group, item: { self.items[$0] }, folderTitles: titles)
     }
@@ -3114,7 +3194,7 @@ extension SidebarStore {
               let parent = items[targetID]?.parentID, let sid = spaceID(ofItem: targetID), let space = spaces[sid] else { return nil }
         guard liveFolder(containing: parent) == nil else { return nil }
         let inPinned = rootContainer(of: targetID) == .pinned(spaceID: sid)
-        let folder = createFolder(named: name ?? TabGroupEdits.newName(cards: settings.folderCards),
+        let folder = createFolder(named: name ?? TabGroupEdits.newName(cards: settings.cards(inToday: false)),
                                   in: inPinned ? parent : space.pinnedContainerID,
                                   index: inPinned ? items[parent]?.children.firstIndex(of: targetID) : nil)
         moveItems([targetID] + tabIDs, to: folder.id, index: nil)
@@ -3195,7 +3275,7 @@ extension SidebarStore {
     /// on cards (TabGroupEdits.newName).
     @discardableResult
     func createFolder(with tabIDs: [UUID], named name: String? = nil) -> SidebarItem {
-        let folder = createFolder(named: name ?? TabGroupEdits.newName(cards: settings.folderCards),
+        let folder = createFolder(named: name ?? TabGroupEdits.newName(cards: settings.cards(inToday: false)),
                                   in: focusedSpace.pinnedContainerID, index: 0)
         moveItems(tabIDs, to: folder.id, index: nil)
         return items[folder.id] ?? folder
@@ -3226,10 +3306,10 @@ extension SidebarStore {
 
     // MARK: Groups a person makes (Open folders on cards)
 
-    /// Where New Group with Tab on `tab` puts its group (TabGroupEdits.newGroup): nil with cards off, in an incognito or
+    /// Where New Group with Tab on `tab` puts its group (TabGroupEdits.newGroup): nil off cards, in an incognito or
     /// Blank Window space, as a ⌘-click group is, and wherever a group can't go.
     func newGroupPlace(with tab: UUID) -> TabGroupEdits.NewGroup? {
-        guard settings.folderCards, let sid = spaceID(ofItem: tab), !isIncognito(space: sid), !isBlank(space: sid) else { return nil }
+        guard cards(for: tab), let sid = spaceID(ofItem: tab), !isIncognito(space: sid), !isBlank(space: sid) else { return nil }
         let titles = Set(items.values.compactMap { $0.isFolder && spaceID(ofItem: $0.id) == sid ? $0.title : nil })
         return TabGroupEdits.newGroup(with: tab, item: { self.items[$0] }, folderTitles: titles)
     }
@@ -3284,12 +3364,12 @@ extension SidebarStore {
     }
 
     /// Where New Group with N Tabs puts its group for tabs picked with ⌘/⇧-click (TabGroupEdits.newGroup(with:)): nil
-    /// with cards off, and in an incognito or Blank Window space, as for New Group with Tab.
+    /// where groups aren't on cards, and in an incognito or Blank Window space, as for New Group with Tab.
     func newGroupPlace(with picks: [UUID]) -> TabGroupEdits.NewGroup? {
         guard settings.folderCards, let sid = picks.first.flatMap({ spaceID(ofItem: $0) }), !isIncognito(space: sid),
               !isBlank(space: sid) else { return nil }
         let titles = Set(items.values.compactMap { $0.isFolder && spaceID(ofItem: $0.id) == sid ? $0.title : nil })
-        return TabGroupEdits.newGroup(with: picks, item: { self.items[$0] }, folderTitles: titles)
+        return TabGroupEdits.newGroup(with: picks, item: { self.items[$0] }, folderTitles: titles).flatMap { cards(for: $0.parent) ? $0 : nil }
     }
 
     /// On Open folders on cards, New Group with N Tabs on tabs picked with ⌘/⇧-click, `picks` in sidebar order: a group
@@ -3941,6 +4021,13 @@ extension SidebarStore {
         if let going, archive.first?.id == id { closedGroups.keep(going) }
     }
 
+    /// At quit: a New Tab opened by typing chrome://newtab and still empty closes, so Cra opens on the tab before it.
+    func closeHomeAddressTabs() {
+        let empty = homeAddressTabs.filter { items[$0]?.isEmptyTab == true }
+        homeAddressTabs = []
+        archiveTabs(empty, reason: .manual)
+    }
+
     /// ⌘W on a Today tab, or Archive Tab in its menu on cards, which shows ⌘W's key (MainWindowController.closeTab): the
     /// tab goes as archiveTab sends it. On Open folders on cards the groups whose last tab it was go too, as Close removes
     /// a group, as in Dia (TabGroupEdits.goneWithCommandW). The outermost group that goes holds the others, so its ✕
@@ -4433,6 +4520,12 @@ extension SidebarStore {
 
     func removeFromArchive(_ id: UUID) { removeFromArchive([id]) }
 
+    /// A closed tab ⇧⌘T must not bring back, from an incognito window too: it would only download its file again (#3135).
+    func forgetClosedTab(_ id: UUID) {
+        closedIncognito.forget(tab: id)
+        removeFromArchive(id)
+    }
+
     /// Several at once, with one save (the command bar's Delete Suggestion on an archived tab, #779).
     func removeFromArchive(_ ids: [UUID]) {
         guard !ids.isEmpty else { return }
@@ -4531,11 +4624,15 @@ extension SidebarStore {
 
     /// Sorts `tabIDs` (the loose tabs the model saw, in prompt order) as the plan says: new groups
     /// under the loose tabs left over, tabs joining groups Today already had. A plan that changes
-    /// nothing still counts as a run, as Arc's did.
-    func applyTidy(_ plan: TidyTabs.Plan, tabIDs: [UUID], in sid: UUID) {
+    /// nothing still counts as a run, as Arc's did. `automatic` (TidyTabs.Automatic): nobody pressed Tidy, so the rows that
+    /// stay keep their places and the button is still offered for them.
+    func applyTidy(_ plan: TidyTabs.Plan, tabIDs: [UUID], in sid: UUID, automatic: Bool = false) {
         guard let space = spaces[sid] else { return }
         let today = space.todayContainerID
-        if plan.newGroups.isEmpty && plan.joins.isEmpty { markTidied(sid, tabIDs: tabIDs); return }
+        if plan.newGroups.isEmpty && plan.joins.isEmpty {
+            if !automatic { markTidied(sid, tabIDs: tabIDs) }
+            return
+        }
         let before = items[today]?.children ?? []
         let looseOrder = Dictionary(uniqueKeysWithValues: looseTodayTabs(sid).enumerated().map { ($0.element.id, $0.offset) })
         func ids(_ indices: [Int]) -> [UUID] {
@@ -4569,14 +4666,14 @@ extension SidebarStore {
             newGroups.append(g.id)
             moved += tabs
         }
-        if var t = items[today] {
+        if !automatic, var t = items[today] {
             let rest = t.children.filter { !newGroups.contains($0) }
             t.children = TidyTabs.order(today: rest, isGroup: { self.items[$0]?.isTabGroup == true }, grouped: [], newGroups: newGroups)
             items[today] = t
         }
         lastTidy = moved.isEmpty ? nil : (sid, before, moved)
         if !moved.isEmpty { lastMadeGroup = nil }
-        markTidied(sid, tabIDs: tabIDs)
+        if !automatic { markTidied(sid, tabIDs: tabIDs) }
         touch()
     }
 
@@ -4626,7 +4723,7 @@ extension SidebarStore {
     func folderFromGroup(_ id: UUID) -> SidebarItem? {
         guard let g = items[id], g.isTabGroup, let sid = spaceID(ofItem: id), let space = spaces[sid] else { return nil }
         lastTidy = nil
-        let f = createFolder(named: g.title ?? TabGroupEdits.containerName(cards: settings.folderCards),
+        let f = createFolder(named: g.title ?? TabGroupEdits.containerName(cards: settings.cards(inToday: false)),
                              in: space.pinnedContainerID, index: 0)
         // The folder keeps the group's color (GroupColor), so on cards it looks as the group did.
         items[f.id]?.groupColor = g.groupColor
@@ -4828,8 +4925,8 @@ extension SidebarStore {
     // MARK: Spaces
 
     @discardableResult
-    /// `tintsIconImage`: the picture takes the theme's ink, as a symbol does (Space.iconImageTinted); the app says so
-    /// for a picture of one colour (SpaceIconImage.isOneColour), which the store, without AppKit, can't read.
+    /// `tintsIconImage`: the picture always takes the theme's ink, as a symbol does (Space.iconImageTinted); the app says so
+    /// for a black, white or grey one (SpaceIconImage.isInInk), which the store, without AppKit, can't read.
     func createSpace(title: String, emoji: String, symbol: String? = nil, iconImage: Data? = nil, tintsIconImage: Bool = false,
                      theme: SpaceTheme? = nil, focus: Bool = true) -> Space {
         let id = UUID()

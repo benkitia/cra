@@ -10,7 +10,8 @@
      Short ones do, and so do words usually written with it: コピー, プライバシー, バッテリー.
    - -ear, -ure and the like don't: クリア, キャプチャ.
    Quotes are “ ”, the question mark is a half-width ?, and there is no space between Japanese and Latin letters or
-   digits. Boost, Easel, Little Window, Peek, Max, Zap and Air Traffic Control stay in English. */
+   digits, except around an example address, so that its end is clear: https://example.com のように.
+   Boost, Easel, Little Window, Peek, Max, Zap and Air Traffic Control stay in English. */
 
 /* The menu bar: Cra, File and Edit */
 "Cra" = "Cra";
@@ -164,6 +165,8 @@
 "Manage Spaces…" = "スペースを管理…";
 "Next Tab" = "次のタブ";
 "Previous Tab" = "前のタブ";
+"Move Tab Up" = "タブを上に移動";
+"Move Tab Down" = "タブを下に移動";
 "Go to Tab %@" = "タブ%@に移動";
 "Go to Last Tab" = "最後のタブに移動";
 "Move Tab to Space %@" = "タブをスペース%@に移動";
@@ -187,6 +190,7 @@
 "Reset Pinned Tab" = "固定したタブをリセット";
 "Mute / Unmute Tab" = "タブをミュート/ミュート解除";
 "Unload Tab" = "タブをメモリから解放";
+"Unload Other Tabs" = "ほかのタブをメモリから解放";
 "Pause All Media" = "すべてのメディアを一時停止";
 "Reset all tabs in this Space" = "このスペースの固定したタブをすべてリセット";
 "Collapse All Folders" = "すべてのフォルダーを折りたたむ";
@@ -217,6 +221,7 @@
 "Clear Browsing Data…" = "閲覧履歴データを削除…";
 "Language Settings" = "言語設定";
 "Check for Updates…" = "アップデートを確認…";
+"Services" = "サービス";
 "Essential Keyboard Shortcuts" = "基本のキーボードショートカット";
 "Release Notes" = "リリースノート";
 "Reveal Cra Data" = "CraのデータをFinderに表示";
@@ -226,8 +231,10 @@
 "Open a Page First" = "先にページを開いてください";
 "Copied Current URL" = "現在のURLをコピーしました";
 "Copied item links" = "タブのリンクをコピーしました";
+"Copied Link" = "リンクをコピーしました";
 "Copied URL as Markdown" = "URLをMarkdownとしてコピーしました";
 "Copied Folder URL" = "フォルダーのURLをコピーしました";
+"Copied Group URL" = "グループのURLをコピーしました";
 "Copied %@ URL" = "%@のURLをコピーしました";
 "Copied Cra Info!" = "Craの情報をコピーしました";
 "Cra version copied to clipboard" = "Craのバージョンをクリップボードにコピーしました";
@@ -262,6 +269,8 @@
 "This will archive all the tabs and folders inside it." = "中のタブとフォルダーはすべてアーカイブされます。";
 "Are you sure you’d like to Clear Archive?" = "アーカイブを消去しますか?";
 "This action is permanent." = "この操作は取り消せません。";
+"Are you sure you’d like to Clear Downloads?" = "ダウンロードの一覧を消去しますか?";
+"This only empties the list. Your files stay on your Mac." = "一覧から消えるだけで、ファイルはMacに残ります。";
 "This can’t be undone!" = "この操作は取り消せません。";
 "Are you sure you want to delete this Easel?" = "このEaselを削除しますか?";
 "Doing so will delete the Easel permanently." = "Easelは完全に削除されます。";
@@ -271,6 +280,18 @@
 "Send this %@ to anyone, on any browser." = "この%@は、どのブラウザーを使っている人にも送れます。";
 "Anyone with this link can view your %@. Viewers won’t receive future updates and this permalink cannot be deleted." = "このリンクを知っている人は誰でも%@を表示できます。今後の変更は相手には反映されません。また、このリンクは削除できません。";
 "Copy Link to %@" = "%@のリンクをコピー";
+"Send this Folder to anyone, on any browser." = "このフォルダーは、ブラウザーを問わず誰にでも送れます。";
+"Send this Group to anyone, on any browser." = "このグループは、ブラウザーを問わず誰にでも送れます。";
+"Send this Split View to anyone, on any browser." = "この分割ビューは、ブラウザーを問わず誰にでも送れます。";
+"Send this Easel to anyone, on any browser." = "このEaselは、ブラウザーを問わず誰にでも送れます。";
+"Anyone with this link can view your Folder. Viewers won’t receive future updates and this permalink cannot be deleted." = "このリンクを知っている人は誰でもフォルダーを表示できます。今後の変更は相手には反映されません。また、このリンクは削除できません。";
+"Anyone with this link can view your Group. Viewers won’t receive future updates and this permalink cannot be deleted." = "このリンクを知っている人は誰でもグループを表示できます。今後の変更は相手には反映されません。また、このリンクは削除できません。";
+"Anyone with this link can view your Split View. Viewers won’t receive future updates and this permalink cannot be deleted." = "このリンクを知っている人は誰でも分割ビューを表示できます。今後の変更は相手には反映されません。また、このリンクは削除できません。";
+"Anyone with this link can view your Easel. Viewers won’t receive future updates and this permalink cannot be deleted." = "このリンクを知っている人は誰でもEaselを表示できます。今後の変更は相手には反映されません。また、このリンクは削除できません。";
+"Copy Link to Folder" = "フォルダーのリンクをコピー";
+"Copy Link to Group" = "グループのリンクをコピー";
+"Copy Link to Split View" = "分割ビューのリンクをコピー";
+"Copy Link to Easel" = "Easelのリンクをコピー";
 "Never show me this again." = "今後このメッセージを表示しない";
 "Edit Pinned URL" = "固定したURLを編集";
 "This is what opens first when you click this tab or its favicon." = "このタブまたはファビコンをクリックしたときに、最初に開くURLです。";
@@ -382,6 +403,7 @@
 "Folder" = "フォルダー";
 "Add Folder" = "フォルダーを追加";
 "New Folder Inside" = "この中に新規フォルダー";
+"Turn “%@” into Space" = "“%@”をスペースに変更";
 "Open All in New Tabs" = "すべてを新規タブで開く";
 "Delete Folder" = "フォルダーを削除";
 "Delete Folder (archives tabs)" = "フォルダーを削除（タブはアーカイブ）";
@@ -425,7 +447,7 @@
 
 /* The sidebar's menus: favorites */
 "Drag to add Favorites" = "ドラッグしてお気に入りに追加";
-"Favorites keep your most used sites and apps close" = "よく使うサイトやアプリをすぐに開けます";
+"Favorites keep your most used sites and apps close" = "よく使うサイトや\nアプリをすぐに開けます";
 "Remove from Favorites" = "お気に入りから外す";
 "Remove Favorite" = "お気に入りを削除";
 "Show Unread Badge" = "未読バッジを表示";
@@ -649,10 +671,12 @@
 "When the space’s name shows above your tabs." = "タブの上にスペースの名前を表示するかどうかを選べます。";
 "Always" = "常に";
 "With two or more spaces" = "スペースが2つ以上のとき";
+"Glass is off while Power saving mode saves power (System ▸ Environment)." = "“システム” ▸ “環境”の省電力モードが動作しているため、ガラス風に表示されません。";
+"Glass is off while Reduce transparency is on in macOS’ Accessibility settings." = "macOSの“アクセシビリティ”設定で“透明度を下げる”がオンのため、ガラス風に表示されません。";
 "Translucent sidebar" = "半透明のサイドバー";
 "The sidebar and window turn to glass." = "サイドバーとウインドウがガラスのように透けます。";
 "Liquid Glass sidebar controls" = "サイドバーの項目をLiquid Glassで表示";
-"Tinted or Clear glass on Favorites, the address field and the player; Tinted also on the open tab. macOS 26+." = "お気に入り、アドレス欄、プレーヤーをガラス風に表示します。“色合い調整”では、選択中のタブもガラス風になります。macOS 26以降。";
+"Tinted or Clear glass on Favorites, the address field and the player; Tinted also on the open tab. macOS 26+." = "お気に入り、アドレス欄、プレーヤーをガラス風に表示します。“色合い調整”では選択中のタブも対象です。macOS 26以降。";
 "Liquid Glass sidebar buttons" = "サイドバーのボタンをLiquid Glassで表示";
 "The same glass on back, forward, reload, Library, the row of spaces and +." = "戻る、進む、再読み込み、ライブラリ、+のボタンと、スペースのアイコンの並びも、同じようにガラス風に表示します。";
 "Tinted" = "色合い調整";
@@ -700,6 +724,8 @@
 "Folders" = "フォルダー";
 "Open folders on cards" = "開いたフォルダーをカードで表示";
 "An open folder sits on a colored card, as in Dia." = "Diaのように、開いたフォルダーを色付きのカードに載せます。";
+"Cards in Today only" = "“今日”のフォルダーだけをカードで表示";
+"Pinned folders keep their plain look." = "固定したフォルダーは、カードに載せず、通常の見た目で表示します。";
 "Site icons on folders" = "フォルダーにサイトのアイコンを表示";
 "A folder shows its first tab’s site icon." = "フォルダーに、最初のタブのサイトのアイコンを表示します。";
 "Show loaded tabs in closed folders" = "フォルダーを閉じても読み込み済みのタブを表示";
@@ -745,6 +771,8 @@
 "Scope" = "範囲";
 "and its subdomains" = "サブドメインも含む";
 "this address only" = "このアドレスのみ";
+"Normalize space icon sizes" = "スペースのアイコンのサイズを揃える";
+"Emojis, symbols and pictures look equally large." = "絵文字、記号、画像が同じくらいの大きさに見えるようにします。";
 
 /* Settings ▸ Design ▸ App icon */
 "Icon" = "アイコン";
@@ -798,6 +826,7 @@
 "Recent tabs" = "最近使ったタブ";
 "Recent tabs listed before you type." = "入力する前に表示する、最近使ったタブの数です。";
 "None" = "なし";
+"None (recent tabs)" = "なし";
 "Results" = "候補";
 "Results listed as you type." = "入力中に表示する候補の数です。";
 "Only this space’s tabs" = "このスペースのタブだけ";
@@ -845,7 +874,7 @@
 "Show Favorites in dragged-out windows" = "切り離したタブのウインドウにお気に入りを表示";
 "Drag a tab out and its window has your Favorites too." = "タブをウインドウの外へドラッグして作ったウインドウにも、お気に入りを表示します。";
 "Open pinned tabs in Today" = "固定したタブを“今日”で開く";
-"Clicking a pinned tab opens its saved page in a new Today tab. The pin stays unchanged." = "固定したタブをクリックすると、保存したページを“今日”の新しいタブで開きます。固定したタブは変わりません。";
+"Clicking one opens its saved page in a new tab. The pin stays unchanged." = "クリックすると、保存したページを新しいタブで開きます。固定したタブは変わりません。";
 "Show a toast when tabs are archived" = "タブをアーカイブしたらメッセージを表示";
 "A toast says how many tabs were archived." = "アーカイブしたタブの数をメッセージで知らせます。";
 "Follow sidebar order when closing tabs" = "タブを閉じたらサイドバーの順に移動";
@@ -859,6 +888,8 @@
 "⇧⌘T and ⌘Z reopen a tab without switching to it." = "⇧⌘Tや⌘Zでタブを開き直しても、そのタブには切り替わりません。";
 "Switch tabs from behind other apps" = "Craが後ろにあっても1回のクリックでタブを切り替え";
 "One click on a tab brings Cra forward and opens it." = "タブを1回クリックするだけで、Craが手前に表示され、そのタブが開きます。";
+"Drag a tab onto another to split them" = "タブを別のタブにドラッグして分割ビューを作成";
+"Off, dragging in the sidebar only moves tabs." = "オフにすると、サイドバーでタブをドラッグしても、移動するだけになります。";
 "⌃Tab stays in the current Space" = "⌃Tabの対象を現在のスペースに限定";
 "⌃Tab lists recent tabs from this Space only." = "⌃Tabで、このスペースの最近使ったタブだけを表示します。";
 "Ring tabs the tab switcher brings from another Space" = "⌃Tabで別のスペースのタブに切り替えたら枠で囲む";
@@ -962,12 +993,17 @@
 "Links from other apps open in Little Window" = "ほかのアプリからのリンクをLittle Windowで開く";
 "Links from other apps open in a Little Window." = "ほかのアプリでクリックしたリンクをLittle Windowで開きます。";
 "Hide the Little Window toolbar until you need it" = "必要になるまでLittle Windowのツールバーを隠す";
+"Little Window in the space’s color" = "Little Windowをスペースの色にする";
+"The toolbar takes the color of the space it opens into." = "ツールバーが、Little Windowを開くスペースの色になります。";
 "Archive Little Windows after" = "Little Windowの自動アーカイブ";
 "Unused Little Windows close after this long." = "使っていないLittle Windowは、この時間がたつと閉じます。";
 "6 hours (default)" = "6時間（デフォルト）";
 "Peek is a way to preview a link without opening a new tab. It’s perfect for quickly looking at a link from an email, news article, or tweet." = "Peekは、新しいタブを開かずにリンクをプレビューする機能です。メール、ニュース記事、投稿などのリンクをさっと見るのにぴったりです。";
 "Open a Peek window when clicking on links with Shift held" = "⇧クリックしたリンクをPeekで開く";
 "⇧-click opens a link in a Peek over the page." = "⇧クリックしたリンクを、ページに重ねたPeekで開きます。";
+"Force Touch to Peek" = "リンクを強めにクリックしてPeekで開く";
+"Press deeper on a link to open it in a Peek over the page." = "リンクをクリックしたまま強く押すと、ページに重ねたPeekで開きます。";
+"Set Look up to Force Click in macOS’ Trackpad settings to use this." = "macOSのトラックパッド設定で“調べる”を強めのクリックにすると使えます。";
 "Open a Peek window when clicking on links to other sites" = "ほかのサイトへのリンクをPeekで開く";
 "Links to other sites from pinned tabs open in a Peek." = "固定したタブでクリックした、ほかのサイトへのリンクをPeekで開きます。";
 "Peek at links to other sites in every tab" = "どのタブでもほかのサイトへのリンクをPeekで開く";
@@ -1092,6 +1128,13 @@
 "Sending to iCloud…" = "iCloudに送信中…";
 "Getting changes from iCloud…" = "iCloudから変更を受信中…";
 "Spaces, tabs, settings and shortcuts sync. Logins and history stay on each Mac." = "スペース、タブ、設定、ショートカットを同期します。ログイン情報と履歴は同期されず、それぞれのMacに残ります。";
+"Spaces, tabs and shortcuts sync. Settings, logins and history stay on each Mac." = "スペース、タブ、ショートカットを同期します。設定、ログイン情報、履歴は同期されず、それぞれのMacに残ります。";
+"Sync settings" = "設定を同期";
+"Turn off to keep this Mac’s settings its own." = "オフにすると、このMacだけ別の設定にできます。";
+"Use your synced settings on this Mac?" = "同期されている設定をこのMacでも使いますか?";
+"They replace the settings on this Mac." = "このMacの設定が置き換わります。";
+"Use Synced Settings" = "同期されている設定を使う";
+"Wait until sync is done, then try again." = "同期が完了してから、もう一度試してください。";
 "Use the sidebar from your other Mac?" = "ほかのMacのサイドバーを使いますか?";
 "Use That Sidebar" = "そのサイドバーを使う";
 "Replace It with This Mac’s" = "このMacのサイドバーを使う";
@@ -1138,10 +1181,11 @@
 "Received in the last round" = "前回の同期で受信した数";
 "Waiting to send" = "送信待ちの数";
 "Last error" = "前回の同期のエラー";
+"None (last error)" = "なし";
 "iCloud account" = "iCloudアカウント";
 "Push" = "iCloudからのプッシュ通知";
-"On: changes from other Macs arrive right away" = "オン: ほかのMacでの変更がすぐに届きます";
-"Off: Cra checks every 30 seconds" = "オフ: Craの使用中は30秒ごとに確認します";
+"On: changes from other Macs arrive right away" = "オン: ほかのMacの変更をすぐに受信";
+"Off: Cra checks every 30 seconds" = "オフ: Craの使用中は30秒ごとに確認";
 "Got another Mac's changes from iCloud" = "ほかのMacの変更をiCloudから受信しました";
 "Sent this Mac's changes to iCloud" = "このMacの変更をiCloudに送信しました";
 "Nothing to send or get" = "送受信するものはありませんでした";
@@ -1177,6 +1221,8 @@
 "Ask" = "質問";
 "Tidy Tabs" = "タブを整理";
 "Press the %@ icon to let your Sidebar organize itself whenever you have six or more Today Tabs." = "“今日”のタブが6個以上あるときに%@アイコンを押すと、内容の近いタブを自動でまとめて整理します。";
+"Tidy new tabs automatically" = "新しいタブを自動で整理";
+"New tabs are grouped by topic while you browse." = "ブラウズ中に、新しいタブを内容ごとのグループにまとめます。";
 "Instant Links" = "インスタントリンク";
 "Press ⇧↩ for any web search to instantly open the top result. You can also search multiple queries!" = "コマンドバーで検索するときに⇧↩を押すと、いちばん上の検索結果をすぐに開きます。複数の検索をまとめて行うこともできます。";
 "Searching the web for you…" = "ウェブを検索中…";
@@ -1494,6 +1540,8 @@
 "Pin the tab or unpin it." = "タブを固定するか、固定を解除します。";
 "Switch to the next tab." = "次のタブに切り替えます。";
 "Switch to the previous tab." = "前のタブに切り替えます。";
+"Move the current tab one place up in its list." = "現在のタブを、同じリストの中で1つ上に移動します。";
+"Move the current tab one place down in its list." = "現在のタブを、同じリストの中で1つ下に移動します。";
 "Open the tab switcher and cycle through recent tabs, like ⌘Tab for apps." = "タブスイッチャーを開き、最近使ったタブを順に切り替えます。アプリを切り替える⌘Tabと同じ使い方です。";
 "Cycle backwards through recent tabs in the tab switcher." = "タブスイッチャーで、最近使ったタブを逆の順に切り替えます。";
 "Open the tab switcher on recent tabs from every space. Picking one goes to its space; a quick tap goes back." = "すべてのスペースの最近使ったタブをタブスイッチャーに表示します。タブを選ぶとそのスペースに移動し、キーを短く押すと直前のタブに戻ります。";
@@ -1507,6 +1555,7 @@
 "Open a new tab at the end of the current tab’s group or folder." = "現在のタブがあるグループかフォルダーの最後に、新しいタブを開きます。";
 "Return a pinned tab to its original URL." = "固定したタブを、元のURLに戻します。";
 "Close the open tab’s page to free memory. The tab stays, and loads again when you open it." = "現在のタブのページを閉じて、メモリを解放します。タブは残り、次に開いたときに読み込み直します。";
+"Close the page of every tab that isn’t on screen to free memory. Tabs playing sound, in a call or with unsaved text stay loaded." = "表示していないタブのページをすべて閉じて、メモリを解放します。音が出ているタブ、通話中のタブ、入力した文字が残っているタブは、メモリに残ります。";
 "Mute or unmute the tab." = "タブをミュートするか、ミュートを解除します。";
 "Pause the audio and video playing in every window, space and profile. Sleeping tabs stay asleep, and nothing starts playing again by itself." = "すべてのウインドウ、スペース、プロファイルで再生中のオーディオとビデオを一時停止します。スリープ中のタブはそのままで、自動的に再生が再開されることはありません。";
 "Go back a page." = "前のページに戻ります。";
@@ -1537,6 +1586,8 @@
 "Add a folder that fills itself with the Google Docs, Sheets and Slides you opened lately." = "最近開いたGoogleドキュメント、スプレッドシート、スライドが自動で入るフォルダーを追加します。";
 "New GitHub Live Folder" = "GitHubの新規ライブフォルダー";
 "Add a folder that fills itself with your open pull requests and review requests." = "自分のオープン中のプルリクエストと、レビューを依頼されたプルリクエストが自動で入るフォルダーを追加します。";
+"New GitHub Enterprise Live Folder" = "GitHub Enterpriseの新規ライブフォルダー";
+"Add a folder that fills itself with pull requests from your company’s GitHub server." = "会社のGitHubサーバーから、自分のプルリクエストと、レビューを依頼されたプルリクエストが自動で入るフォルダーを追加します。";
 "New GitLab Live Folder" = "GitLabの新規ライブフォルダー";
 "Add a folder that fills itself with your merge requests." = "自分が作成、担当、またはレビューするマージリクエストが自動で入るフォルダーを追加します。";
 "New Jira Live Folder" = "Jiraの新規ライブフォルダー";
@@ -1636,7 +1687,7 @@
 "Events" = "イベント";
 "Record performance" = "パフォーマンスを記録";
 "Cra measures itself on this Mac: freezes, CPU and memory per process, tab timings." = "フリーズ、プロセスごとのCPUとメモリの使用量、タブの切り替えや読み込みにかかった時間を、このMacの中で計測します。";
-"Nothing leaves the Mac unless you export it with Help ▸ Export Diagnostics." = "“ヘルプ” ▸ “診断情報を書き出す…”で書き出さない限り、記録がMacの外に出ることはありません。";
+"Only Cra’s memory use leaves the Mac, in crash reports you share. Export the rest with Help ▸ Export Diagnostics." = "記録のうちMacの外に出るのは、共有するクラッシュレポートに含まれるCraのメモリ使用量だけです。ほかの記録は、“ヘルプ” ▸ “診断情報を書き出す…”で書き出せます。";
 "Findings" = "診断結果";
 "Main thread" = "メインスレッド";
 "Stalls of ¼ s or more" = "0.25秒以上のフリーズ";
@@ -1795,7 +1846,7 @@
 "Enter your provider’s DNS-over-HTTPS URL." = "プロバイダーのDNS over HTTPSのURLを入力します。";
 "Custom provider" = "カスタムプロバイダー";
 "Use" = "使用";
-"Enter one or more https:// templates, like https://dns.example/dns-query{?dns}." = "https://dns.example/dns-query{?dns}のような、https://で始まるテンプレートを1つ以上入力してください。";
+"Enter one or more https:// templates, like https://dns.example/dns-query{?dns}." = "https://dns.example/dns-query{?dns} のような、https://で始まるテンプレートを1つ以上入力してください。";
 "Cra couldn’t change secure DNS." = "セキュアDNSの設定を変更できませんでした。";
 "Set by your organization. %@" = "組織によって設定されています。%@";
 "Lookups go in plain text to the network’s resolver." = "問い合わせは暗号化されずに、ネットワークのDNSサーバーに送られます。";
@@ -1865,7 +1916,7 @@
 "List address" = "リストのアドレス";
 "Choose File…" = "ファイルを選択…";
 "Choose a block list: a hosts file, a list of domains or an Adblock Plus list." = "ブロックリストを選択してください。hostsファイル、ドメインの一覧、Adblock Plus形式のリストを使えます。";
-"Enter the list’s web address, like https://example.com/list.txt." = "https://example.com/list.txtのように、リストのウェブアドレスを入力してください。";
+"Enter the list’s web address, like https://example.com/list.txt." = "https://example.com/list.txt のように、リストのウェブアドレスを入力してください。";
 "Lists update by themselves from their hosts. Filtering stays on this Mac." = "リストは配布元から自動的に更新されます。フィルターの処理はこのMacの中だけで行われます。";
 "Custom filters" = "カスタムフィルター";
 "Use my filters" = "自分のフィルターを使用";
@@ -2131,6 +2182,19 @@
 "Sign back in to GitHub." = "もう一度GitHubにログインしてください。";
 "We’re having trouble connecting to GitHub; click here to see your Pull Requests." = "GitHubにうまく接続できません。クリックするとプルリクエストを表示します。";
 
+/* Live folders: GitHub Enterprise */
+"Add a GitHub Enterprise Live Folder" = "GitHub Enterpriseのライブフォルダーを追加";
+"Enter the address you open GitHub Enterprise at. The folder signs in with this Space’s Profile." = "GitHub Enterpriseを開くときのアドレスを入力してください。このスペースのプロファイルのログイン状態を使います。";
+"That isn’t a GitHub Enterprise address" = "GitHub Enterpriseのアドレスではありません";
+"Use the address you open GitHub Enterprise at, like https://github.example.com." = "https://github.example.com のように、GitHub Enterpriseを開くときのアドレスを入力してください。";
+"Not signed in to GitHub Enterprise" = "GitHub Enterpriseにログインしていません";
+"GitHub Enterprise rate limit exceeded" = "GitHub Enterpriseへのアクセス回数が上限に達しました";
+"Failed to update: unexpected GitHub Enterprise response" = "更新できませんでした: GitHub Enterpriseから予期しない応答がありました";
+"Failed to update: GitHub Enterprise can’t be reached" = "更新できませんでした: GitHub Enterpriseに接続できません";
+"Sign In to GitHub Enterprise…" = "GitHub Enterpriseにログイン…";
+"Sign back in to GitHub Enterprise." = "もう一度GitHub Enterpriseにログインしてください。";
+"We’re having trouble connecting to GitHub Enterprise; click here to see your Pull Requests." = "GitHub Enterpriseにうまく接続できません。クリックするとプルリクエストを表示します。";
+
 /* Live folders: GitLab */
 "Merge Requests" = "マージリクエスト";
 "Projects" = "プロジェクト";
@@ -2138,7 +2202,7 @@
 "Add a GitLab Live Folder" = "GitLabのライブフォルダーを追加";
 "Enter your GitLab’s address, or leave it empty for GitLab.com. The folder signs in with this Space’s Profile." = "お使いのGitLabのアドレスを入力してください。GitLab.comの場合は空欄のままにします。このスペースのプロファイルのログイン状態を使います。";
 "That isn’t a GitLab address" = "GitLabのアドレスではありません";
-"Use the address you open GitLab at, like https://gitlab.example.com." = "https://gitlab.example.comのように、GitLabを開くときのアドレスを入力してください。";
+"Use the address you open GitLab at, like https://gitlab.example.com." = "https://gitlab.example.com のように、GitLabを開くときのアドレスを入力してください。";
 "Not signed in to GitLab" = "GitLabにログインしていません";
 "GitLab rate limit exceeded" = "GitLabへのアクセス回数が上限に達しました";
 "Failed to update: unexpected GitLab response" = "更新できませんでした: GitLabから予期しない応答がありました";
@@ -2154,7 +2218,7 @@
 "Add an Azure DevOps Live Folder" = "Azure DevOpsのライブフォルダーを追加";
 "Enter your organization’s address, or your Azure DevOps Server collection. The folder signs in with this Space’s Profile." = "組織のアドレスか、Azure DevOps Serverのコレクションのアドレスを入力してください。このスペースのプロファイルのログイン状態を使います。";
 "That isn’t an Azure DevOps address" = "Azure DevOpsのアドレスではありません";
-"Use the address you open Azure DevOps at, like https://dev.azure.com/example." = "https://dev.azure.com/exampleのように、Azure DevOpsを開くときのアドレスを入力してください。";
+"Use the address you open Azure DevOps at, like https://dev.azure.com/example." = "https://dev.azure.com/example のように、Azure DevOpsを開くときのアドレスを入力してください。";
 "Not signed in to Azure DevOps" = "Azure DevOpsにログインしていません";
 "Azure DevOps rate limit exceeded" = "Azure DevOpsへのアクセス回数が上限に達しました";
 "Could not load pull requests. Check the organization’s address and your access." = "プルリクエストを読み込めませんでした。組織のアドレスとアクセス権を確認してください。";
@@ -2175,7 +2239,7 @@
 "Add a Jira Live Folder" = "Jiraのライブフォルダーを追加";
 "Enter the address you open Jira at: your Jira Cloud site, or your Jira Data Center server with its path if needed. The folder signs in with this Space’s Profile." = "Jiraを開くときのアドレスを入力してください。Jira Cloudのサイトか、Jira Data Centerのサーバー（必要な場合はパスも含む）のアドレスです。このスペースのプロファイルのログイン状態を使います。";
 "That isn’t a Jira address" = "Jiraのアドレスではありません";
-"Use the address you open Jira at, like https://example.atlassian.net or https://jira.example.com." = "https://example.atlassian.netやhttps://jira.example.comのように、Jiraを開くときのアドレスを入力してください。";
+"Use the address you open Jira at, like https://example.atlassian.net or https://jira.example.com." = "https://example.atlassian.net や https://jira.example.com のように、Jiraを開くときのアドレスを入力してください。";
 "Not signed in to Jira" = "Jiraにログインしていません";
 "Jira rate limit exceeded" = "Jiraへのアクセス回数が上限に達しました";
 "Could not load Jira issues. Check the server address and your access permissions." = "Jiraの課題を読み込めませんでした。サーバーのアドレスとアクセス権を確認してください。";
@@ -2218,7 +2282,7 @@
 "Add an RSS Live Folder" = "RSSのライブフォルダーを追加";
 "Enter a feed URL or any website address to auto-discover its RSS or Atom feed." = "フィードのURLか、ウェブサイトのアドレスを入力してください。ウェブサイトの場合は、RSSまたはAtomのフィードを自動的に探します。";
 "That isn’t a valid web address" = "有効なウェブアドレスではありません";
-"Enter an http:// or https:// website or feed URL, like https://example.com/feed.xml." = "https://example.com/feed.xmlのように、http://またはhttps://で始まるウェブサイトかフィードのURLを入力してください。";
+"Enter an http:// or https:// website or feed URL, like https://example.com/feed.xml." = "https://example.com/feed.xml のように、http://またはhttps://で始まるウェブサイトかフィードのURLを入力してください。";
 "Feed requires sign-in or access permission" = "このフィードを見るには、ログインまたはアクセス権が必要です";
 "Feed server rate limit exceeded" = "フィードのサーバーへのアクセス回数が上限に達しました";
 "Could not find or parse an RSS or Atom feed at that address" = "このアドレスでは、RSSまたはAtomのフィードが見つからないか、読み取れませんでした";
@@ -2432,6 +2496,77 @@
 "%@ needs a hand" = "%@があなたの操作を待っています";
 "Open Handoff Window" = "引き継ぎ用のウインドウを開く";
 
+/* What an agent does in a tab, on its pill and its card: %@ is the agent, then the site or, in “ ”, the page’s own words */
+"%@ is clicking %@" = "%@が%@をクリックしています";
+"%@ is clicking on %@" = "%@が%@でクリックしています";
+"%@ is clicking" = "%@がクリックしています";
+"%@ is pointing at %@" = "%@が%@にポインターを合わせています";
+"%@ is moving the pointer on %@" = "%@が%@でポインターを動かしています";
+"%@ is moving the pointer" = "%@がポインターを動かしています";
+"%@ is typing in %@" = "%@が%@に入力しています";
+"%@ is typing on %@" = "%@が%@で文字を入力しています";
+"%@ is typing" = "%@が文字を入力しています";
+"%@ is pressing %@" = "%@が%@を押しています";
+"%@ is pressing a key" = "%@がキーを押しています";
+"%@ is choosing in %@" = "%@が%@の選択肢を選んでいます";
+"%@ is choosing an option on %@" = "%@が%@で選択肢を選んでいます";
+"%@ is choosing an option" = "%@が選択肢を選んでいます";
+"%@ is scrolling %@" = "%@が%@をスクロールしています";
+"%@ is scrolling" = "%@がスクロールしています";
+"%@ is dragging %@" = "%@が%@をドラッグしています";
+"%@ is dragging on %@" = "%@が%@でドラッグしています";
+"%@ is dragging" = "%@がドラッグしています";
+"%@ is uploading a file to %@" = "%@が%@にファイルをアップロードしています";
+"%@ is uploading a file" = "%@がファイルをアップロードしています";
+"%@ is opening %@" = "%@が%@を開いています";
+"%@ is opening a page" = "%@がページを開いています";
+"%@ is going back" = "%@が前のページに戻っています";
+"%@ is going forward" = "%@が次のページに進んでいます";
+"%@ is reloading %@" = "%@が%@を再読み込みしています";
+"%@ is reloading the page" = "%@がページを再読み込みしています";
+"%@ is closing a tab" = "%@がタブを閉じています";
+"%@ is resetting the viewport on %@" = "%@が%@の表示領域を元に戻しています";
+"%@ is resetting the viewport" = "%@がページの表示領域を元に戻しています";
+"%@ is adjusting the viewport on %@" = "%@が%@の表示領域を調整しています";
+"%@ is adjusting the viewport" = "%@がページの表示領域を調整しています";
+"%@ is running a script on %@" = "%@が%@でスクリプトを実行しています";
+"%@ is running a script" = "%@がスクリプトを実行しています";
+"%@ is checking mocks on %@" = "%@が%@で通信の差し替えを確認しています";
+"%@ is checking mocks" = "%@が通信の差し替えを確認しています";
+"%@ is clearing mocks on %@" = "%@が%@で通信の差し替えを取り消しています";
+"%@ is clearing mocks" = "%@が通信の差し替えを取り消しています";
+"%@ is mocking requests on %@" = "%@が%@で通信を差し替えています";
+"%@ is mocking requests" = "%@が通信を差し替えています";
+"%@ is checking start scripts on %@" = "%@が%@の読み込み時に動くスクリプトを確認しています";
+"%@ is checking start scripts" = "%@がページの読み込み時に動くスクリプトを確認しています";
+"%@ is removing a start script on %@" = "%@が%@の読み込み時に動くスクリプトを削除しています";
+"%@ is removing a start script" = "%@がページの読み込み時に動くスクリプトを削除しています";
+"%@ is adding a start script on %@" = "%@が%@の読み込み時に動くスクリプトを追加しています";
+"%@ is adding a start script" = "%@がページの読み込み時に動くスクリプトを追加しています";
+"%@ is recording requests on %@" = "%@が%@で通信を記録しています";
+"%@ is recording requests" = "%@が通信を記録しています";
+"%@ is ending a recording on %@" = "%@が%@で通信の記録を終了しています";
+"%@ is ending a recording" = "%@が通信の記録を終了しています";
+"%@ is replaying a recording on %@" = "%@が%@で記録済みの通信を再生しています";
+"%@ is replaying a recording" = "%@が記録済みの通信を再生しています";
+"%@ is ending a replay on %@" = "%@が%@で通信の再生を終了しています";
+"%@ is ending a replay" = "%@が通信の再生を終了しています";
+"%@ is checking a recording on %@" = "%@が%@で通信の記録を確認しています";
+"%@ is checking a recording" = "%@が通信の記録を確認しています";
+"%@ is checking browser header rules" = "%@がHTTPヘッダーの書き換えを確認しています";
+"%@ is clearing browser header rules" = "%@がHTTPヘッダーの書き換えを取り消しています";
+"%@ is modifying browser HTTP headers" = "%@がHTTPヘッダーを書き換えています";
+"%@ is downloading from %@" = "%@が%@からダウンロードしています";
+"%@ is downloading a file" = "%@がファイルをダウンロードしています";
+"%@ is clearing notes for %@" = "%@が%@についてのメモを削除しています";
+"%@ is clearing notes" = "%@がメモを削除しています";
+"%@ is saving notes for %@" = "%@が%@についてのメモを保存しています";
+"%@ is saving notes" = "%@がメモを保存しています";
+"%@ is cancelling a download" = "%@がダウンロードをキャンセルしています";
+"%@ is saving %@ as a PDF" = "%@が%@のページをPDFとして保存しています";
+"%@ is saving a PDF" = "%@がPDFを保存しています";
+"%@ is using Cra" = "%@がCraを使っています";
+
 /* A tab an agent hands to you */
 "this page" = "このページ";
 "%@ earlier (not isolated for sensitive passwords)" = "以前%@が操作したページ（重要なパスワードの入力には向きません）";
@@ -2493,6 +2628,7 @@
 "Emoji" = "絵文字";
 "Image" = "画像";
 "Search" = "検索";
+"No Emoji" = "絵文字が見つかりません";
 "No Symbols" = "記号が見つかりません";
 "Symbols" = "記号";
 "Suggested" = "おすすめ";
@@ -2500,13 +2636,26 @@
 "Symbol Category" = "記号のカテゴリ";
 "Apple Intelligence" = "Apple Intelligence";
 "Apple Intelligence, loading" = "Apple Intelligence、読み込み中";
-"Drop a PNG or SVG here" = "PNGまたはSVGをここにドロップ";
+"Drop a PNG or SVG" = "PNGまたはSVGをドロップ";
+"or click to choose a file" = "またはクリックしてファイルを選択";
+"Drop to use as icon" = "ドロップしてアイコンに使用";
+"Choose or drop an image" = "画像を選択またはドロップ";
+"Drop to replace" = "ドロップして置き換え";
+"Click or drop a PNG or SVG to replace" = "クリックするか、PNGまたはSVGをドロップして置き換え";
+"Image preview. Click to replace." = "画像のプレビュー。クリックすると置き換えます。";
 "Choose Another…" = "ほかの画像を選択…";
+"Choose Another Image" = "ほかの画像を選択";
 "That file isn't a picture Cra can read." = "このファイルは、Craで読み込める画像ではありません。";
-"Drawn in the theme's colour, as the symbols are." = "記号と同じように、テーマの色で表示します。";
-"Shown in full colour when the space is open, in the theme's colour when it isn't." = "スペースを開いているときは元の色で、開いていないときはテーマの色で表示します。";
 "Choose a PNG or SVG for this space's icon" = "このスペースのアイコンに使うPNGまたはSVGを選択してください";
 "Choose" = "選択";
+
+/* The emoji categories; Nature and Symbols are with the symbols */
+"Smileys" = "スマイリー";
+"Food" = "食べ物";
+"Activities" = "アクティビティ";
+"Travel" = "旅行";
+"Objects" = "物";
+"Flags" = "旗";
 
 /* The symbols' categories, as Apple names them */
 "Communication" = "コミュニケーション";
@@ -2585,8 +2734,6 @@
 "New Email" = "新規メール";
 "Sign In" = "ログイン";
 "Sign in to %@ to see today's meetings here." = "%@にログインすると、今日の会議がここに表示されます。";
-"Now · %@" = "開催中 · %@";
-"In %@ min · %@" = "%@分後 · %@";
 "Join" = "参加";
 "Calendar Settings" = "カレンダーの設定";
 "New Event" = "新規予定";
@@ -2631,6 +2778,7 @@
 "Media never leaves your computer and is not viewable by anyone but you." = "メディアがコンピューターの外に送られることはなく、あなた以外の人には見えません。";
 "Hide Media" = "メディアを非表示";
 "Open Downloads Folder" = "ダウンロードフォルダーを開く";
+"Clear Downloads" = "ダウンロードの一覧を消去";
 "Show media" = "表示するメディア";
 "Screenshots, pictures and videos in the folders you show appear here." = "選択したフォルダーにあるスクリーンショット、画像、動画が、ここに表示されます。";
 "Desktop" = "デスクトップ";
@@ -2652,6 +2800,14 @@
 "Pause Download" = "ダウンロードを一時停止";
 "Resume Download" = "ダウンロードを再開";
 "Cancel Download" = "ダウンロードをキャンセル";
+"Keep Download" = "ダウンロードを保存";
+"Discard Download" = "ダウンロードを破棄";
+"Copy Download Link" = "ダウンロードリンクをコピー";
+"Keep" = "保存";
+"Discard" = "破棄";
+"Insecure download" = "安全でないダウンロード";
+"Dangerous download" = "危険なダウンロード";
+"Blocked download" = "ブロックされたダウンロード";
 "Paused" = "一時停止中";
 "Failed to Download" = "ダウンロードできませんでした";
 "Cancelled" = "キャンセル済み";
@@ -2680,6 +2836,8 @@
 "Settings" = "設定";
 "Developer Mode" = "デベロッパーモード";
 "Automatic Picture-In-Picture" = "自動ピクチャインピクチャ";
+"Off for Today" = "今日だけオフにする";
+"Off Until I Turn It Back On" = "オンに戻すまでオフにする";
 "Blocked" = "ブロック";
 "Ad Blocking" = "広告ブロック";
 "Off · Reload page" = "オフ · 再読み込みで反映";
@@ -2909,6 +3067,8 @@
 "Cra was replaced while it opened" = "起動中にCraが置き換えられました";
 "Open Cra again." = "Craをもう一度開いてください。";
 "Cra could not start Chromium" = "CraがChromiumを起動できませんでした";
+"Cra couldn’t access your Keychain" = "キーチェーンにアクセスできませんでした";
+"Cra stopped before opening your profile to protect your saved sign-ins. Unlock your login Keychain and reopen Cra." = "保存されているログイン情報を保護するため、プロファイルを開く前に起動を中止しました。ログインキーチェーンのロックを解除して、Craをもう一度開いてください。";
 "Chromium failed to initialize. See %@." = "Chromiumの初期化に失敗しました。%@を確認してください。";
 "Let a tool on this Mac control Cra?" = "このMacのツールにCraの操作を許可しますか?";
 "It will see and control everything open in Cra, including the sites you’re signed in to. Allow it only if you just started the tool yourself. You can turn this off at chrome://inspect." = "許可すると、ログイン中のサイトも含めて、Craで開いているすべてのものを見たり操作したりできるようになります。自分でこのツールを起動した直後の場合だけ、許可してください。この機能はchrome://inspectでオフにできます。";
@@ -3266,6 +3426,7 @@
 "Greeting" = "あいさつ";
 "Sites" = "サイト";
 "What's New" = "新機能";
+"None (background)" = "なし";
 "Space Colors" = "スペースの色";
 "Desktop Wallpaper" = "デスクトップの壁紙";
 "Your Picture" = "自分の画像";
@@ -3300,6 +3461,9 @@
 "Five Minutes Before" = "5分前";
 "Ten Minutes Before" = "10分前";
 "Now" = "今";
+"in %@m" = "%@分後";
+"%@m ago" = "%@分経過";
+"%@h ago" = "%@時間経過";
 "Last fetch: Never" = "最終更新: なし";
 "Last fetch: Just now" = "最終更新: たった今";
 "Last fetch: %@ min ago" = "最終更新: %@分前";
@@ -3366,7 +3530,7 @@
 "Auto-archive, sidebar width and toolbar" = "自動アーカイブ、サイドバーの幅、ツールバー";
 "Auto-archive, toolbar and Air Traffic Control" = "自動アーカイブ、ツールバー、Air Traffic Control";
 "Import your extensions" = "拡張機能を読み込む";
-"Pick your essentials. You can always add more extensions later as you settle in with Cra." = "必要なものを選んでください。拡張機能は、Craを使いながらいつでも追加できます。";
+"Pick your essentials. Their settings and sign-ins come along from %@." = "必要なものを選んでください。拡張機能の設定とログイン状態も、%@から引き継ぎます。";
 "Already in Cra · %@" = "Craにインストール済み · %@";
 "Turned off in %@" = "%@ではオフ";
 "Unlock your data for import" = "データのロックを解除";
@@ -3405,7 +3569,7 @@
 "Everything is in place." = "問題なく完了しました。";
 "Some import steps failed:" = "一部を読み込めませんでした:";
 "Hold on while we fetch your data" = "データを取得しています。しばらくお待ちください。";
-"Cra restarts once to load your extensions. Their settings and sign-ins stay in %@." = "拡張機能を使えるようにするため、Craが一度再起動します。拡張機能の設定とログイン状態は%@に残り、引き継がれません。";
+"Cra restarts once to load your extensions, with their settings and sign-ins from %@." = "拡張機能を使えるようにするため、Craが一度再起動します。拡張機能の設定とログイン状態も、%@から引き継ぎます。";
 "Cra restarts once to bring in your passwords and sign-ins." = "パスワードとログイン状態を反映するため、Craが一度再起動します。";
 "Restart Cra" = "Craを再起動";
 "Tabs & Folders" = "タブ";
@@ -3413,6 +3577,7 @@
 "Auto-archive" = "自動アーカイブ";
 "Cra could not save the imported passwords and cookies." = "読み込んだパスワードとCookieを保存できませんでした。";
 "Extensions import failed for %@" = "次の拡張機能を読み込めませんでした: %@";
+"Imported without settings and sign-ins: %@" = "設定とログイン状態なしで読み込みました: %@";
 "%@ of %@ %@" = "%@ / %@%@";
 "No favorites" = "お気に入りなし";
 "No tabs" = "タブなし";
@@ -3572,6 +3737,7 @@
 "Pinned in %@" = "%@に固定済み";
 "Today in %@" = "%@の“今日”";
 "Today tab group" = "今日のタブ";
+"Its tabs go to the Archive on your Mac." = "中のタブはMacでアーカイブされます。";
 "Incognito tab" = "シークレットタブ";
 "Locked tab" = "ロックされたタブ";
 "Locked" = "ロック中";
@@ -3579,10 +3745,14 @@
 "New tab" = "新規タブ";
 "Show Bottom Bar" = "下部のバーを表示";
 "Downloaded %@" = "“%@”をダウンロードしました";
+"Allow %@ to download files?" = "“%@”にファイルのダウンロードを許可しますか?";
+"Allow this page to download files?" = "このページにファイルのダウンロードを許可しますか?";
 "Shared page" = "共有されたページ";
 "You're browsing Incognito" = "シークレットモードで閲覧中";
 "Row type" = "行の文字";
 "This page" = "このページ";
+"An embedded page" = "埋め込みページ";
+"An embedded page at %@" = "埋め込みページ（%@）";
 
 /* iPhone: search and voice */
 "Clear text" = "入力した文字を消去";
@@ -3868,6 +4038,7 @@
 "trigger.toggleDeveloperMode" = "開発者モード 開発モード";
 "trigger.toggleSidebar" = "サイドバー切り替え 横のバー";
 "trigger.toggleToolbar" = "ツールバー切り替え アドレスバー";
+"trigger.unloadOtherTabs" = "スリープ メモリ解放 休止 他のタブ 一括解放";
 "trigger.unloadTab" = "スリープ メモリ解放 休止";
 "trigger.viewArchive" = "閲覧履歴 ヒストリー 過去のページ";
 "trigger.viewBoosts" = "ブースト ブースト一覧";

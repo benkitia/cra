@@ -23,10 +23,11 @@ extension ExtensionStore {
         } catch { CraLog.note("container extensions: could not save (\(error.localizedDescription))") }
     }
 
-    /// The extensions each profile folder has that Cra can put in a container: the Web Store's, and uBlock Origin.
+    /// The extensions each profile folder has that Cra can put in a container: the Web Store's, and uBlock Origin. One a
+    /// profile has from the store counts also while another still loads the copy an import made of it (#3172).
     var installableIDsByProfile: [String: Set<String>] {
         var byProfile: [String: Set<String>] = [:]
-        for e in entries where e.managedByChrome && e.source != nil {
+        for e in entries where e.storeInstall != nil || (e.managedByChrome && e.source != nil) {
             for p in e.profiles ?? [] { byProfile[p, default: []].insert(e.extensionID) }
         }
         return byProfile
@@ -62,7 +63,13 @@ extension ExtensionStore {
         defer { reconcilingContainers = false }
         // A container folder made since the last push: Chrome keeps its extensions too.
         pushManagedExtensions()
-        let has = Self.installedIDs(live)
+        var has = Self.installedIDs(live)
+        for entry in entries where entry.storeInstall != nil {
+            let id = entry.extensionID
+            if ContainerExtensions.isRetiredCopy(live[id] as? [String: Any], id: id, directory: Self.directory, copies: copyFolders) {
+                has.remove(id)
+            }
+        }
         let wanted = containerWanted
         let refusals = Self.loadRefusals()
         let plan = containerRecord.plan(container: folder, wanted: wanted.has, wantedOff: wanted.off, containerHas: has,
@@ -87,6 +94,24 @@ extension ExtensionStore {
         var next = containerRecord
         next.settle(container: folder, wanted: wanted.has, containerHas: has.subtracting(removed))
         saveContainerRecord(next)
+    }
+
+    /// The extensions of containers with no page open for a while stop, and start again before the container's next page
+    /// (ContainerRest, #3000). `now` nil: at once, for a scenario.
+    func restEmptyContainers(now: Date?) {
+        guard CraEngineRuntime.responds(to: #selector(CraEngineRuntime.restExtensions(inProfile:))) else { return }
+        var loaded: [String: Bool] = [:]
+        for folder in Self.profileFolders where ChromiumProfileFolder.isContainer(folder) {
+            let path = Self.profilePath(folder)
+            if CraEngineRuntime.loadState(ofProfile: path) == 2 { loaded[folder] = CraEngineRuntime.profileHasPages(path) }
+        }
+        let due = now.map { containerRest.due(loaded: loaded, now: $0) } ?? loaded.filter { !$0.value }.keys.sorted()
+        for folder in due {
+            let resting = CraEngineRuntime.restExtensions(inProfile: Self.profilePath(folder))
+            guard !resting.isEmpty else { continue }
+            SparePages.shared.drop(profilePath: Self.profilePath(folder))
+            CraLog.note("container extensions: \(resting.count) at rest in \(folder), no page open: \(resting.sorted().joined(separator: ", "))")
+        }
     }
 
     /// Every container folder that has loaded, after a change in a profile's extensions.

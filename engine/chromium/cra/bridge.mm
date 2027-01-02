@@ -19,6 +19,7 @@
 #include "cra/adaptive_dark_policy.h"
 #include "cra/bridge.h"
 #include "cra/CraContentBlocker.h"
+#include "cra/download_hold.h"
 #include "cra/downloads.h"
 #include "cra/extension_install_prompt.h"
 #include "cra/password_prompt.h"
@@ -233,6 +234,9 @@
 #include "ui/base/base_window.h"
 #include "extensions/browser/view_type_utils.h"
 #include "extensions/common/constants.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/manifest.h"
+#include "extensions/common/manifest_handlers/background_info.h"
 #include "extensions/common/mojom/context_type.mojom.h"
 #include "extensions/browser/permissions/active_tab_permission_granter.h"
 #include "extensions/browser/permissions/site_permissions_helper.h"
@@ -241,9 +245,12 @@
 #include "extensions/browser/event_router.h"
 #include "extensions/common/api/extension_action/action_info.h"
 #include "extensions/browser/disable_reason.h"
+#include "extensions/browser/extension_host.h"
 #include "extensions/browser/extension_registrar.h"
 #include "chrome/browser/extensions/menu_manager.h"
 #include "extensions/browser/extension_system.h"
+#include "extensions/browser/process_manager.h"
+#include "extensions/browser/api/storage/session_storage_manager.h"
 #include "extensions/browser/unpacked_installer.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_prefs.h"
@@ -285,6 +292,7 @@ extern "C" int CraEngineMain(int argc, const char** argv);
 - (void)endHandover;
 - (void)pageFinishedNavigation:(content::NavigationHandle*)handle;
 - (void)pageLoadingChanged;
+- (void)pageUserActivated;
 - (void)pageProgress:(double)progress;
 - (void)pageFinishedLoad;
 - (void)pageTitleChanged;
@@ -438,6 +446,8 @@ constexpr int kMenuCaptureImage = cra::kCraMenuFirst + 3;
 constexpr int kMenuTranslateSelection = cra::kCraMenuFirst + 4;
 // The app's answer where a download goes; `save_as` when the page's menu asked a place for it (#2321).
 void (^g_download_destination_handler)(NSString* _Nullable, NSString*, BOOL save_as, void (^)(NSString* _Nullable)) = nil;
+// The app, for a download no page is left to report (ReportDownload).
+void (^g_pageless_download_handler)(CraDownloadInfo*, BOOL incognito) = nil;
 // Chrome windows an extension opened as popups (windows.create type popup), which stay Chrome's.
 NSHashTable<NSWindow*>* g_extension_windows = nil;
 // Set while the bridge makes one of its own hidden Browsers.
@@ -874,6 +884,15 @@ class PageObserver : public content::WebContentsObserver,
   void DidStartLoading() override { [owner_ pageLoadingChanged]; }
   void DidFirstVisuallyNonEmptyPaint() override { [owner_ pageFirstPaint]; }
   void DidStopLoading() override { [owner_ pageLoadingChanged]; }
+  // The first click or key on a page makes the history it added by itself reachable, with no load to say so
+  // (NavigationControllerImpl::NotifyUserActivation; Chrome's own window hears it from the controller, crbug 1477784).
+  // Chromium tells observers first and clears those entries after, so look once it is done (#3109).
+  void FrameReceivedUserActivation(content::RenderFrameHost* frame) override {
+    CraBrowser* __weak owner = owner_;
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE, base::BindOnce(^{
+      [owner pageUserActivated];
+    }));
+  }
   void LoadProgressChanged(double progress) override { [owner_ pageProgress:progress]; }
   void DidFinishLoad(content::RenderFrameHost* frame, const GURL& url) override {
     if (frame->IsInPrimaryMainFrame()) {
@@ -1292,6 +1311,129 @@ class DevToolsFrontendObserver : public content::WebContentsObserver {
 
   CraBrowser* __weak page_;
 };
+
+// Extensions put to rest in a profile with no page open (GitHub #3000): a tab container's kept their processes, over a
+// gigabyte for three containers with five extensions, until Cra quit. The profile itself stays loaded (#476). They rest
+// as crashed ones do, in the registry's terminated list, so no setting changes and nothing hears of a switch turned off.
+std::map<Profile*, std::vector<scoped_refptr<const extensions::Extension>>>& RestingExtensions() {
+  static auto* resting = new std::map<Profile*, std::vector<scoped_refptr<const extensions::Extension>>>();
+  return *resting;
+}
+
+// Cra's own network rules (ChromiumFilterLists): the app keeps them in step with the lists, so they never rest.
+constexpr char kCraFilterExtension[] = "nddccjlgchhhajchaphmkffkclfmcemb";
+
+// Woken extensions with a background page that is still loading, and until when the profile's pages wait for it. A
+// blocker (uBlock Origin) listens to requests from there, and Chromium doesn't hold one for a listener still to come: a
+// container's first page got past it in one run of five.
+struct WakingExtensions {
+  std::vector<extensions::ExtensionId> ids;
+  base::TimeTicks until;
+};
+std::map<Profile*, WakingExtensions>& Waking() {
+  static auto* waking = new std::map<Profile*, WakingExtensions>();
+  return *waking;
+}
+
+bool ExtensionsAreWaking(Profile* profile) {
+  auto it = Waking().find(profile);
+  if (it == Waking().end()) {
+    return false;
+  }
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  auto* processes = extensions::ProcessManager::Get(profile);
+  std::erase_if(it->second.ids, [&](const extensions::ExtensionId& id) {
+    extensions::ExtensionHost* host = processes->GetBackgroundHostForExtension(id);
+    return !registry->enabled_extensions().Contains(id) || (host && host->has_loaded_once());
+  });
+  if (it->second.ids.empty() || base::TimeTicks::Now() >= it->second.until) {
+    Waking().erase(it);
+    return false;
+  }
+  return true;
+}
+
+// Whether any window of the profile holds a page: a tab of Cra's, a popup, an extension's window. Not a host's blank
+// page, nor a spare, which is in no window.
+bool ProfileHasPages(Profile* profile) {
+  bool found = false;
+  GlobalBrowserCollection::GetInstance()->ForEach([&](BrowserWindowInterface* browser) {
+    if (browser->GetProfile()->GetOriginalProfile() != profile) {
+      return true;
+    }
+    TabStripModel* tabs = browser->GetTabStripModel();
+    for (int i = 0; tabs && i < tabs->count(); ++i) {
+      if (!tabs->GetWebContentsAt(i)->GetUserData(content::CraSparePageKey())) {
+        found = true;
+        return false;
+      }
+    }
+    return true;
+  });
+  return found;
+}
+
+NSArray<NSString*>* RestExtensions(Profile* profile) {
+  if (ProfileHasPages(profile)) {
+    return @[];
+  }
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  auto* registrar = extensions::ExtensionRegistrar::Get(profile);
+  if (!registry || !registrar) {
+    return @[];
+  }
+  // An extension with something in chrome.storage.session stays up: Chromium clears that when an extension unloads, and
+  // a password manager keeps its unlocked vault there. Held and given back, it would wake unlocked, past the time its own
+  // auto-lock would have run.
+  auto* sessions = extensions::SessionStorageManager::GetForBrowserContext(profile);
+  std::vector<scoped_refptr<const extensions::Extension>> found;
+  for (const auto& extension : registry->enabled_extensions()) {
+    if (sessions && !sessions->GetKeys(extension->id()).empty()) {
+      continue;
+    }
+    // Chrome's own (the PDF viewer) have no process without a page, and a shared module or theme has none at all.
+    if (extension->is_extension() && extension->id() != kCraFilterExtension &&
+        !extensions::Manifest::IsComponentLocation(extension->location())) {
+      found.push_back(extension);
+    }
+  }
+  NSMutableArray<NSString*>* ids = [NSMutableArray array];
+  auto& resting = RestingExtensions()[profile];
+  for (const auto& extension : found) {
+    std::erase_if(resting, [&](const auto& before) { return before->id() == extension->id(); });
+    resting.push_back(extension);
+    registrar->TerminateExtension(extension->id());
+    [ids addObject:base::SysUTF8ToNSString(extension->id())];
+  }
+  return ids;
+}
+
+// Back before the profile's next page, at once: the same extensions, added as at launch. One that was removed, updated
+// or turned off meanwhile is no longer in the terminated list, and stays as it is now.
+void WakeExtensions(Profile* profile) {
+  auto it = RestingExtensions().find(profile);
+  if (it == RestingExtensions().end()) {
+    return;
+  }
+  std::vector<scoped_refptr<const extensions::Extension>> resting = std::move(it->second);
+  RestingExtensions().erase(it);
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  auto* registrar = extensions::ExtensionRegistrar::Get(profile);
+  WakingExtensions waking;
+  for (const auto& extension : resting) {
+    if (registry->terminated_extensions().GetByID(extension->id()) == extension.get()) {
+      registry->RemoveTerminated(extension->id());
+      registrar->AddExtension(extension);
+      if (extensions::BackgroundInfo::HasPersistentBackgroundPage(extension.get())) {
+        waking.ids.push_back(extension->id());
+      }
+    }
+  }
+  if (!waking.ids.empty()) {
+    waking.until = base::TimeTicks::Now() + base::Seconds(3);
+    Waking()[profile] = std::move(waking);
+  }
+}
 
 // The hidden Browser that holds a profile's pages, and what arrives in it that Cra didn't put there: a
 // page's popup or link opened in a new tab, which becomes a Cra tab through the opener's delegate.
@@ -1870,6 +2012,12 @@ std::map<content::BrowserContext*, CraBrowser* __weak>& LastPages() {
   return *pages;
 }
 
+// A Web Store install's own CRX download (DownloadPage below).
+bool IsStoreInstall(download::DownloadItem* item) {
+  return item->GetDownloadSource() == download::DownloadSource::EXTENSION_INSTALLER ||
+         extensions::WebstoreInstaller::GetAssociatedApproval(*item);
+}
+
 // The page a download belongs to: the one that started it, else the profile's last page. None for a Web Store
 // install's own CRX download, which is Chrome's (WebstoreInstaller sets its path, #203) and which Chrome's
 // downloads never show: an imported extension's install, or the store page's Add to Chrome. Its source says so
@@ -1877,8 +2025,7 @@ std::map<content::BrowserContext*, CraBrowser* __weak>& LastPages() {
 // approval alone let the first report through, and a failed install (an extension the store no longer has)
 // stayed in Cra's downloads as a file named <id>_<number>.crx at every launch.
 CraBrowser* DownloadPage(download::DownloadItem* item) {
-  if (item->GetDownloadSource() == download::DownloadSource::EXTENSION_INSTALLER ||
-      extensions::WebstoreInstaller::GetAssociatedApproval(*item)) {
+  if (IsStoreInstall(item)) {
     return nil;
   }
   if (CraBrowser* page = BrowserFor(content::DownloadItemUtils::GetWebContents(item))) {
@@ -1891,7 +2038,13 @@ CraBrowser* DownloadPage(download::DownloadItem* item) {
 // A download's progress, for the page that started it, and its leaving Chrome's list (`removed`, GitHub #1382).
 void ReportDownload(download::DownloadItem* item, bool removed) {
   CraBrowser* browser = DownloadPage(item);
-  if (!browser) {
+  // A closed page can outlive its close for a while, held by whoever still uses it: it tells the app nothing any more.
+  if (browser && !browser.isAgent && (browser.isClosed || !browser.delegate)) {
+    browser = nil;
+  }
+  // The page that started it and the one used last are both gone (a link's own tab closes as its download begins, and
+  // the page beside it was closed since): the app still hears of it, or its row would stand still, running for good.
+  if (!browser && (!g_pageless_download_handler || IsStoreInstall(item))) {
     return;
   }
   if (browser.isAgent) {
@@ -1903,7 +2056,7 @@ void ReportDownload(download::DownloadItem* item, bool removed) {
     return;
   }
   CraDownloadInfo* info = [[CraDownloadInfo alloc] init];
-  info.identifier = item->GetId();
+  info.identifier = cra::DownloadId(item);
   info.paused = item->IsPaused();
   info.url = NS(item->GetURL().spec());
   info.fullPath = NS(item->GetTargetFilePath().value());
@@ -1923,10 +2076,16 @@ void ReportDownload(download::DownloadItem* item, bool removed) {
       info.state = CraDownloadStateInterrupted;
       break;
     default:
-      info.state = CraDownloadStateInProgress;
+      info.hold = static_cast<CraDownloadHold>(cra::HoldOn(item));
+      info.state = info.hold == CraDownloadHoldNone ? CraDownloadStateInProgress : CraDownloadStateHeld;
   }
   if (removed) {
     info.state = CraDownloadStateRemoved;
+  }
+  if (!browser) {
+    content::BrowserContext* context = content::DownloadItemUtils::GetBrowserContext(item);
+    g_pageless_download_handler(info, context && context->IsOffTheRecord());
+    return;
   }
   [browser.delegate browser:browser didUpdateDownload:info];
 }
@@ -2349,6 +2508,14 @@ bool PageMenuCommand(content::WebContents* contents, const content::ContextMenuP
       }
       g_view_source_handler(page, NS(command == IDC_VIEW_SOURCE ? params.page_url.spec() : params.frame_url.spec()));
       return true;
+    // Chrome copies the link; the app shows its own toast for it (#3156).
+    case IDC_CONTENT_CONTEXT_COPYLINKLOCATION:
+    case IDC_CONTENT_CONTEXT_COPYLINKTOTEXT:
+      if ([delegate respondsToSelector:@selector(browserCopiedLink:)]) {
+        [delegate browserCopiedLink:page];
+      }
+      [page makeChromeActiveTab];
+      return false;
     // Inspect: Cra's DevTools, docked in the card, on that element.
     case IDC_CONTENT_CONTEXT_INSPECTELEMENT:
       [page showDevToolsInspectingPoint:NSMakePoint(params.x, params.y)];
@@ -3089,7 +3256,13 @@ bool AskAppLink(CraBrowser* page, content::WebContents* contents, const GURL& ur
     return false;
   }
   const url::Origin* initiator = origin && !origin->opaque() ? &*origin : nullptr;
-  AppLinkOrigin() = initiator ? std::optional<url::Origin>(*initiator) : std::nullopt;
+  // An opaque origin (a sandboxed frame's) is named by the site it came from, as in ExternalProtocolHandler::LaunchUrl,
+  // and never remembered.
+  std::optional<url::Origin> named = origin;
+  if (named && named->opaque()) {
+    named = url::Origin::Create(named->GetTupleOrPrecursorTupleIfOpaque().GetURL());
+  }
+  AppLinkOrigin() = named && !named->opaque() ? named : std::nullopt;
   g_app_link_rememberable = ExternalProtocolHandler::MayRememberAllowDecisionsForThisOrigin(initiator);
   Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
   g_app_link_allowed = g_app_link_rememberable && profile &&
@@ -3208,8 +3381,10 @@ bool LinkOpen(content::WebContents* source,
   if (LinkHandlerPage(source, gurl).is_valid()) {
     return false;
   }
-  // A link or window.open: the page that asked is the origin that started it.
-  if (AskAppLink(page, source, gurl, user_gesture, source->GetPrimaryMainFrame()->GetLastCommittedOrigin())) {
+  // The frame the link is in started it, which need not be the page's own site: "Always allow" is that frame's alone.
+  const bool noted = !initiator_origin && made.url == gurl;
+  const std::optional<url::Origin>& frame = noted ? made.frame : initiator_origin;
+  if (AskAppLink(page, source, gurl, user_gesture, frame)) {
     return true;
   }
   // A windowless agent page has no tab host to adopt a pop-up or new tab; drop it here so Chromium neither spins up
@@ -3217,11 +3392,7 @@ bool LinkOpen(content::WebContents* source,
   if (page.isAgent && !page.delegate) {
     return true;
   }
-  if (!initiator_origin && made.url == gurl) {
-    NoteLink(source, gurl, user_gesture, made.frame, made.referrer);
-  } else {
-    NoteLink(source, gurl, user_gesture, initiator_origin, referrer);
-  }
+  NoteLink(source, gurl, user_gesture, frame, noted ? made.referrer : referrer);
   if (OpensLittleWindow(page, url, disposition, user_gesture) || OpensSplitPane(page, url, disposition, user_gesture)) {
     return true;
   }
@@ -3590,6 +3761,8 @@ static BOOL UninstallExtensionIn(content::BrowserContext* context, NSString* ext
   std::unique_ptr<cra::PageSession> _session;
   NSString* _pendingURL;
   NSString* _filterWaitingURL;
+  // The first load is still to start (startFirstLoad).
+  BOOL _firstLoadWaits;
   base::TimeTicks _filterWaitStarted;
   BOOL _waitingForPopup;
   BOOL _audioMuted;
@@ -3789,11 +3962,31 @@ static BOOL UninstallExtensionIn(content::BrowserContext* context, NSString* ext
   if (!host) {
     return;  // Chrome is shutting down: the page goes with it.
   }
+  WakeExtensions(profile);
   content::WebContents* contents = made.get();
   g_adding_own_page = true;
   host->browser()->GetTabStripModel()->AppendWebContents(std::move(made), /*foreground=*/false);
   g_adding_own_page = false;
   [self contentsCreated:contents];
+  _firstLoadWaits = YES;
+  [self startFirstLoad];
+}
+
+// The page's first load: its saved history, else its address. It waits while the profile's extensions wake
+// (ExtensionsAreWaking), unless the page is sent somewhere else, stopped or closed meanwhile.
+- (void)startFirstLoad {
+  if (!_firstLoadWaits || !_contents || _isClosed || _closeRequested || g_quitting) {
+    return;
+  }
+  content::WebContents* contents = _contents.get();
+  if (ExtensionsAreWaking(Profile::FromBrowserContext(contents->GetBrowserContext()))) {
+    __weak CraBrowser* weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      [weakSelf startFirstLoad];
+    });
+    return;
+  }
+  _firstLoadWaits = NO;
   if (!_pendingURL && contents->GetController().NeedsReload()) {
     contents->GetController().LoadIfNecessary();
     return;
@@ -4070,6 +4263,16 @@ static BOOL UninstallExtensionIn(content::BrowserContext* context, NSString* ext
   _canGoBack = history.CanGoBack();
   _canGoForward = history.CanGoForward();
   [_delegate browser:self didChangeLoading:_isLoading canGoBack:_canGoBack canGoForward:_canGoForward];
+}
+
+- (void)pageUserActivated {
+  if (!_contents || _contents->IsBeingDestroyed()) {
+    return;
+  }
+  content::NavigationController& history = _contents->GetController();
+  if (history.CanGoBack() != _canGoBack || history.CanGoForward() != _canGoForward) {
+    [self pageLoadingChanged];
+  }
 }
 
 - (void)pageProgress:(double)progress {
@@ -4470,7 +4673,7 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
     return NO;
   }
   [CraEngineRuntime synchronizeBundledNetworkFilter];
-  constexpr char id[] = "nddccjlgchhhajchaphmkffkclfmcemb";
+  constexpr const char* id = kCraFilterExtension;
   Profile* profile = Profile::FromBrowserContext(_contents->GetBrowserContext())->GetOriginalProfile();
   auto* registry = extensions::ExtensionRegistry::Get(profile);
   auto* client = extensions::ExtensionsBrowserClient::Get();
@@ -4523,6 +4726,7 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
     _pendingURL = [url copy];
     return;
   }
+  _firstLoadWaits = NO;
   content::NavigationController::LoadURLParams params{GURL(UTF8(url))};
   if (params.url.SchemeIsHTTPOrHTTPS() && [self profileIsStartingFilters]) {
     bool already_waiting = _filterWaitingURL != nil;
@@ -4579,6 +4783,7 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
 
 - (void)stopLoading {
   _filterWaitingURL = nil;
+  _firstLoadWaits = NO;
   if (_contents) {
     _contents->Stop();
   }
@@ -4785,20 +4990,20 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
 
 // Whether a download in this agent page is the one its agent asked for (the rest are cancelled).
 - (bool)agentDownloadTakes:(download::DownloadItem*)item {
-  return !_agentFinishedDownloads.count(item->GetId()) && !_agentDownloadCancelled && _agentDownloadActive &&
-         item->GetOriginalUrl() == _agentDownloadURL && (!_agentDownloadID || _agentDownloadID == item->GetId());
+  return !_agentFinishedDownloads.count(cra::DownloadId(item)) && !_agentDownloadCancelled && _agentDownloadActive &&
+         item->GetOriginalUrl() == _agentDownloadURL && (!_agentDownloadID || _agentDownloadID == cra::DownloadId(item));
 }
 
 // Whether a download is the one this agent page asked for, cancelled or not: a cancel that came before Chromium made
 // the item (the server hadn't answered yet) leaves it this page's to cancel and report, or the page never became free
 // to start the next one (#985).
 - (bool)agentDownloadIsOurs:(download::DownloadItem*)item {
-  return _agentDownloadActive && !_agentFinishedDownloads.count(item->GetId()) &&
-         (_agentDownloadID ? _agentDownloadID == item->GetId() : item->GetOriginalUrl() == _agentDownloadURL);
+  return _agentDownloadActive && !_agentFinishedDownloads.count(cra::DownloadId(item)) &&
+         (_agentDownloadID ? _agentDownloadID == cra::DownloadId(item) : item->GetOriginalUrl() == _agentDownloadURL);
 }
 
 - (void)agentDownloadItem:(download::DownloadItem*)item {
-  if (_agentFinishedDownloads.count(item->GetId())) {
+  if (_agentFinishedDownloads.count(cra::DownloadId(item))) {
     return;
   }
   if (![self agentDownloadTakes:item] && ![self agentDownloadIsOurs:item]) {
@@ -4807,7 +5012,7 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
     }
     return;
   }
-  _agentDownloadID = item->GetId();
+  _agentDownloadID = cra::DownloadId(item);
   constexpr int64_t kMax = 64 * 1024 * 1024;
   if (item->GetState() == download::DownloadItem::IN_PROGRESS &&
       (_agentDownloadCancelled || item->GetReceivedBytes() > kMax || item->GetTotalBytes() > kMax)) {
@@ -4815,7 +5020,7 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
     item->Cancel(/*user_cancel=*/false);
   }
   CraDownloadInfo* info = [[CraDownloadInfo alloc] init];
-  info.identifier = item->GetId();
+  info.identifier = cra::DownloadId(item);
   info.url = NS(item->GetURL().spec());
   info.fullPath = NS(item->GetFullPath().value());
   info.suggestedName = NS(item->GetSuggestedFilename());
@@ -4829,7 +5034,8 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
   } else if (item->GetState() == download::DownloadItem::INTERRUPTED) {
     info.state = CraDownloadStateInterrupted;
   } else {
-    info.state = CraDownloadStateInProgress;
+    info.hold = static_cast<CraDownloadHold>(cra::HoldOn(item));
+    info.state = info.hold == CraDownloadHoldNone ? CraDownloadStateInProgress : CraDownloadStateHeld;
   }
   if (_agentDownloadUpdate) {
     _agentDownloadUpdate(info);
@@ -4837,6 +5043,11 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
   if (info.state != CraDownloadStateInProgress) {
     _agentDownloadActive = NO;
     _agentDownloadUpdate = nil;
+  }
+  if (info.state == CraDownloadStateHeld) {
+    // An agent has no row to keep it from (#3051): told why, it is over.
+    _agentFinishedDownloads.insert(info.identifier);
+    item->Cancel(/*user_cancel=*/false);
   }
 }
 // Chrome keys the setting by the page that opens the pop-up.
@@ -6058,7 +6269,9 @@ class HeldTaskRunner : public base::TaskRunner {
   args.push_back("--disable-blink-features=AutomationControlled");
   std::string disabled =
       // Like Arc, copy images without showing Chrome's confirmation toast (#2058).
-      "ImageCopiedToast,"
+      "ImageCopiedToast,VideoFrameCopiedToast,"
+      // Cra has one toast design: it says "Copied Link" itself (browserCopiedLink:, #3156).
+      "LinkCopiedToast,LinkToHighlightCopiedToast,"
       "WebUIOmniboxPopup,WebUIOmniboxAimPopup,AutofillAiWalletPrivatePasses,"
       "ScalableFrameEviction,OptimizationHints,PreloadingHeuristicsMLModel,HistoryEmbeddings,Glic,LensOverlay,"
       // Cra does not upload UMA, segmentation, or HangWatcher crash dumps; leaves RendererHangWatcher on.
@@ -6473,10 +6686,15 @@ class HeldTaskRunner : public base::TaskRunner {
                                                       void (^)(NSString* _Nullable)))handler {
   g_download_destination_handler = [handler copy];
 }
++ (void)setPagelessDownloadHandler:(void (^)(CraDownloadInfo*, BOOL))handler {
+  g_pageless_download_handler = [handler copy];
+}
 + (BOOL)controlDownload:(uint32_t)identifier action:(CraDownloadControl)action {
-  cra::DownloadControl control = action == CraDownloadControlPause    ? cra::DownloadControl::kPause
-                                 : action == CraDownloadControlResume ? cra::DownloadControl::kResume
-                                                                      : cra::DownloadControl::kCancel;
+  cra::DownloadControl control = action == CraDownloadControlPause     ? cra::DownloadControl::kPause
+                                 : action == CraDownloadControlResume  ? cra::DownloadControl::kResume
+                                 : action == CraDownloadControlKeep    ? cra::DownloadControl::kKeep
+                                 : action == CraDownloadControlDiscard ? cra::DownloadControl::kDiscard
+                                                                       : cra::DownloadControl::kCancel;
   return cra::ControlDownload(identifier, control);
 }
 + (void)setProcessEventHandler:(void (^)(NSString*, NSString*, NSString* _Nullable))handler {
@@ -6749,6 +6967,15 @@ views::View* PageHostBrowserView(BrowserWindowInterface* browser) {
     return 2;
   }
   return LoadingProfiles().count(dir) ? 1 : 0;
+}
+
++ (BOOL)profileHasPages:(NSString*)profilePath {
+  Profile* profile = [self loadedProfile:profilePath];
+  return profile && ProfileHasPages(profile);
+}
++ (NSArray<NSString*>*)restExtensionsInProfile:(NSString*)profilePath {
+  Profile* profile = [self loadedProfile:profilePath];
+  return profile ? RestExtensions(profile) : @[];
 }
 
 #pragma mark Preferences

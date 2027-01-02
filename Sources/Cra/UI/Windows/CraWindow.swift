@@ -61,7 +61,9 @@ final class CraWindow: NSWindow, FloatingLightsWindow, InWindowPanelHosting {
     var onOrdered: (() -> Void)?
 
     override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        let asked = frame, wasOnScreen = isVisible
         super.order(place, relativeTo: otherWin)
+        if place != .out { (windowController as? MainWindowController)?.keepFrame(asked, wasOnScreen: wasOnScreen) }
         onOrdered?()
     }
 
@@ -89,19 +91,6 @@ final class CraWindow: NSWindow, FloatingLightsWindow, InWindowPanelHosting {
         guard let main = windowController as? MainWindowController else { return false }
         if main.escapeLeavesWindowFullscreen(event, origin: .window, from: "nothing in the window used it") { return true }
         return main.escapeLeavesLibrary(event, from: "nothing in the window used it")
-    }
-
-    /// The real title bar is hidden under the content, so double-clicks on the
-    /// header strip never reach AppKit's zoom handling. The SwiftUI header rows
-    /// call this on a double-click of their empty parts; it performs the system
-    /// "double-click a window's title bar" action from System Settings.
-    func performTitleDoubleClickAction() {
-        guard !styleMask.contains(.fullScreen) else { return }
-        switch TitleBarDoubleClick(setting: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")) {
-        case .nothing: break
-        case .minimize: miniaturize(nil)
-        case .zoom: zoom(nil)
-        }
     }
 
     /// The strip above the content card (the window's inset margin) stands in for the
@@ -224,9 +213,17 @@ final class CraWindow: NSWindow, FloatingLightsWindow, InWindowPanelHosting {
     /// A press the window handled on the strip or toolbar keeps its drags and release (TitleStripPress).
     private var stripPress = TitleStripPress()
     var splitButtonClick = PaneBar.SplitButtonClick()
+    /// A force click on a page's link, which opens a Peek (ForceClickPeek), and the press it began with.
+    private var forceClick = ForceClickPeek()
+    private var forceClickPress: NSEvent?
+
+    /// Where the window was at the first click of the click or double click going on (TitleBarDoubleClick.macOSRanIt).
+    private(set) var frameAtFirstClick: NSRect?
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, event.clickCount == 1 { frameAtFirstClick = frame }
         tellKeyIfMismatched(before: event)
+        if forceClickKeeps(event) { return }
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
             HiddenPageFocusMemory.shared.noteFocusMutation(in: self)
         }
@@ -305,6 +302,37 @@ final class CraWindow: NSWindow, FloatingLightsWindow, InWindowPanelHosting {
         super.sendEvent(pressOnLowLight(event) ?? event)
     }
 
+    /// Whether `event` belongs to a force click on a link and stops here. As the press turns deep, the page gets the
+    /// click's release with Shift held, so the link peeks the way a Shift-click's does on either engine. It goes through
+    /// the app's queue, where PageLastClick reads the click's keys.
+    private func forceClickKeeps(_ event: NSEvent) -> Bool {
+        guard let main = windowController as? MainWindowController else { return false }
+        let step: ForceClickPeek.Step
+        switch event.type {
+        case .leftMouseDown:
+            forceClickPress = event
+            step = .press(link: main.forceClickLink(at: event, pressed: true), at: event.locationInWindow)
+        case .leftMouseDragged: step = .drag(to: event.locationInWindow)
+        case .pressure where event.stage < 2: step = .pressure
+        case .pressure, .quickLook: step = .deep(link: forceClickPress.flatMap { main.forceClickLink(at: $0) })
+        case .leftMouseUp: step = .release
+        default: return false
+        }
+        switch forceClick.answer(step) {
+        case .pass: return false
+        case .keep: return true
+        case .shiftClick:
+            guard let press = forceClickPress,
+                  let release = NSEvent.mouseEvent(with: .leftMouseUp, location: press.locationInWindow, modifierFlags: .shift,
+                                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil,
+                                                   eventNumber: press.eventNumber, clickCount: press.clickCount, pressure: 0) else { return true }
+            CraLog.note("force click on a link: ends as a Shift-click")
+            PageLastClick.nextIsForceClick = true
+            NSApp.postEvent(release, atStart: true)
+            return true
+        }
+    }
+
     /// The press the strip took puts the window in use (TitleStripPress.putsWindowInUse), as AppKit does with those it gets.
     ///
     /// The click that brings Cra to the front is where it shows: AppKit marks the app as being activated by the mouse, makes
@@ -329,12 +357,8 @@ final class CraWindow: NSWindow, FloatingLightsWindow, InWindowPanelHosting {
     /// presses on (TrafficLightLayout.pressHeight, #2507). Only the press: the button follows the pointer from there.
     private func pressOnLowLight(_ event: NSEvent) -> NSEvent? {
         guard event.type == .leftMouseDown else { return nil }
-        let shown = nativeSpaceLights.filter { !$0.isHidden && $0.alphaValue > 0 }
-        guard let bar = shown.first?.superview else { return nil }
-        let lights = shown.map { b -> TrafficLightLayout.Light in
-            let f = b.convert(b.bounds, to: nil)
-            return .init(x: f.minX, y: f.minY, width: f.width, height: f.height, alpha: b.alphaValue)
-        }
+        let lights = shownLights
+        guard !lights.isEmpty, let bar = nativeSpaceLights.first?.superview else { return nil }
         let at = event.locationInWindow
         guard let y = TrafficLightLayout.pressHeight(x: at.x, y: at.y, lights: lights, barBottom: bar.convert(bar.bounds, to: nil).minY) else { return nil }
         return NSEvent.mouseEvent(with: event.type, location: NSPoint(x: at.x, y: y), modifierFlags: event.modifierFlags,
@@ -342,11 +366,21 @@ final class CraWindow: NSWindow, FloatingLightsWindow, InWindowPanelHosting {
                                   eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure)
     }
 
+    /// The traffic lights that show, in the window's coordinates.
+    private var shownLights: [TrafficLightLayout.Light] {
+        nativeSpaceLights.filter { !$0.isHidden && $0.alphaValue > 0 }.map { b in
+            let f = b.convert(b.bounds, to: nil)
+            return .init(x: f.minX, y: f.minY, width: f.width, height: f.height, alpha: b.alphaValue)
+        }
+    }
+
     /// Whether to start a title-bar drag directly from this press.
     private func stripTakes(_ event: NSEvent) -> Bool {
         guard WindowDragRegion.allows(event, in: self), let content = contentView else { return false }
         let depth = content.bounds.height - event.locationInWindow.y
         guard depth <= CraMetrics.titleAreaHeight else { return false }
+        // The lights are in AppKit's title bar, over the content looked at below: what is under them isn't pressed (#3030).
+        guard !TrafficLightLayout.takesPress(x: event.locationInWindow.x, y: event.locationInWindow.y, lights: shownLights) else { return false }
         let hit = content.hitTest(content.convert(event.locationInWindow, from: nil))
         // With WindowServer out of the way in Fill (ShellView.titlebarDragExclusion),
         // waiting for mouseDragged on the empty title row loses the first movement.
@@ -684,6 +718,17 @@ enum SidebarSwipeTick {
 }
 
 extension NSWindow {
+    /// The browser and Little Window draw over the title bar. Its stand-ins use the action chosen in System Settings.
+    func performTitleDoubleClickAction() {
+        guard !styleMask.contains(.fullScreen),
+              !TitleBarDoubleClick.macOSRanIt(frameAtFirstClick: (self as? CraWindow)?.frameAtFirstClick, frame: frame) else { return }
+        switch TitleBarDoubleClick(setting: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")) {
+        case .nothing: break
+        case .minimize: miniaturize(nil)
+        case .zoom: zoom(nil)
+        }
+    }
+
     /// AppKit's key window that says it isn't key is told so before a key or a click goes on to it (KeyWindowMismatch, #2585).
     func tellKeyIfMismatched(before event: NSEvent) {
         guard [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),

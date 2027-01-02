@@ -74,6 +74,7 @@ cra-alerts-helper-launch.patch
 webstore-installer-own-install.patch
 cra-file-picker-window.patch
 cra-page-dialogs.patch
+cra-print-preview-size.patch
 cra-native-page-dialogs.patch
 cra-browser-element-checks.patch
 cra-page-hang.patch
@@ -92,6 +93,7 @@ cra-download-started-animation.patch
 extension-managed-by-cra.patch
 cra-hidden-filter-helper.patch
 extension-shared-storage.patch
+extension-shared-databases.patch
 extension-shared-remove-hint.patch
 cra-page-host-tab-strip.patch
 cra-allocator-zone-fallback.patch
@@ -100,6 +102,7 @@ blink-xr-camera-update-uaf.patch
 cra-dialog-dismissal-detached-contents.patch
 cra-extension-install-prompt.patch
 cra-page-enable-detached-host.patch
+cra-web-request-context-gone.patch
 cra-link-handlers.patch
 cra-pip-session-gone.patch
 cra-input-unreadable-events.patch
@@ -139,3 +142,9 @@ cra-no-persistent-histograms.patch
 cra-native-scripts.patch
 cra-tab-indexes-extensions.patch
 cra-side-panel-entry-missing.patch
+cra-occluded-page-picture.patch
+cra-occluded-picture-cap.patch
+cra-zero-refresh-interval.patch
+cra-dark-drawings.patch
+cra-dark-hidden-text.patch
+cra-widevine-first-install.patch

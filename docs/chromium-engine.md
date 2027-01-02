@@ -869,3 +869,39 @@ on 17 Dec 2026 (#1793); the history below names them as they were.
     Expired visits and other devices' visits are left out, and so is the page the ✕ in ⌘T deletes, which keeps its
     archived tabs (#779). Chromium says nothing of a range without a visit of its own. Scenarios
     `history-deleted-by-extension` and `command-bar-delete-keeps-archived`.
+- 29 Dec 2026: **engine-159.0.8154.113-44**: Dark websites lightens large dark drawings (#3072), an app link is
+  credited to the frame that opened it (by asahasrabuddhe), and a helper that loses its files as it starts exits quietly in
+  two more cases. -42 and -43 were test builds on the way and never published.
+  - Chrome 159 leaves every SVG over 64 px as it is under force dark, so Wikipedia's formulas stayed black on a page turned
+    dark. `cra-dark-drawings.patch` looks at what such an SVG paints: only dark fills and lines on no background of its own,
+    and it is lightened as the text is. A light fill, light text, a gradient or pattern, a picture, or a dark rectangle over
+    most of it, and it keeps its colours, as in Chrome. A light line alone doesn't count: a chart's orange curve stays and
+    its black axes are lightened. An inline SVG whose script changes the answer later is painted again. Scenario
+    `dark-websites-drawings`.
+  - `LinkOpen` and `AskAppLink` (`bridge.mm`) name the frame a link is in, not the page around it, so "Always allow" for
+    another app's links is offered, saved and looked up for that frame's origin. A sandboxed frame is named by its site and
+    never remembered, as in Chrome. Scenario `app-link-frame`.
+  - `cra-helper-framework-gone.patch` looked only at helpers started with --type. The update warm-up starts them with
+    --version and macOS starts the Alerts helper bare, so a helper is known by its name now too. One that has lost its own
+    Info.plist exits before it looks for the framework inside its own app. Scenario `helper-framework-gone`, steps `plist`
+    and `bare` (signal 5 on -43).
+- **engine-159.0.8154.113-46**, published 1 Jan 2027: a new install gets Widevine at once (#3122, by NightFlareHub), and
+  Copy Link Address shows Cra's own toast (#3156, by vdxz). -45 had only the first and was never published.
+  - Chrome carries Widevine in its app; Cra downloads it with the component updater, which starts a minute after launch and
+    installs one part every 15 minutes. Until its turn came a site's request for Widevine was refused before any licence, so
+    SoundCloud skipped every protected song and nothing told Cra to move the site to Safari's engine.
+    `cra-widevine-first-install.patch` asks for it as it registers with none installed. Scenario `widevine-first-install`.
+  - Copying a link from the page's menu: the bridge adds `LinkCopiedToast`, `LinkToHighlightCopiedToast` and
+    `VideoFrameCopiedToast` to `--disable-features` and tells the page's delegate (`browserCopiedLink:`), which shows
+    "Copied Link" in Cra's toast. A copied video frame is silent, as a copied image is. Scenario `copy-link-toast`.
+- **engine-159.0.8154.113-47**, published 2 Jan 2027:
+  - The Back button lights up when a page's own history becomes reachable (#3109, by killswitch09). Scenario
+    `back-button-late-history`.
+  - What a page reads back under Fingerprinting protection no longer contradicts itself, and Dark websites leaves text and
+    drawings hidden that a page paints in its dark box's own colour (#3227, by c0nfsd): `fingerprinting-protection.patch`,
+    `cra-dark-hidden-text.patch`. Scenarios `fingerprinting-consistency` and `dark-websites-hidden-text`.
+  - An extension in a tab container opens its databases in the profile's (Discussion #1749):
+    `extension-shared-databases.patch`. Scenario `tab-container-extension-databases`.
+  - A private window closed while its page waits for an extension's request rules no longer ends Cra:
+    `cra-web-request-context-gone.patch`. Scenario `web-request-profile-closed`.
+  - A download whose pages are all closed still tells the app how it goes. Scenario `download-after-little-window`.
