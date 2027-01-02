@@ -87,11 +87,11 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
                 guard let folder, let inbox else { return saveFailed() }
                 inboxFolder = folder
                 direct = menu
+                spaces = inbox.availableSpaces
                 place = inbox.lastPlace
-                if menu != nil, case .space = place { place = nil }
-                spaces = menu?.spaces ?? inbox.macSpaces
                 updatePicker()
                 picker.isEnabled = true
+                if suspended { suspend() }
                 if link == nil { loadLink() } else { ready() }
             }
         }
@@ -238,12 +238,15 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
         doneButton.isEnabled = false
         picker.isEnabled = false
         if case .space(let id) = place, let menu = direct {
+            guard PhonePins.isPinnable(link.absoluteString) else { return cancel(CocoaError(.fileReadUnsupportedScheme)) }
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let saved = menu.save(url: link.absoluteString, title: title, to: id)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, state == .saving else { return }
                     guard saved else { return saveFailed() }
-                    menu.session.attempt(seconds: 2) { [weak self] in self?.finish() }
+                    direct = nil
+                    menu.session.sendInBackground()
+                    finish()
                 }
             }
             return
@@ -273,12 +276,12 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
         let alert = UIAlertController(title: L10n.tr("Couldn’t Save the Page"), message: nil, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L10n.tr("Try Again"), style: .default) { [weak self] _ in
             guard let self, self.state == .failed else { return }
-            if link == nil || direct != nil {
-                state = .loading
-                loadPicker()
-            } else {
+            if link != nil, case .phone = place {
                 state = .ready
                 doneTapped()
+            } else {
+                state = .loading
+                loadPicker()
             }
         })
         alert.addAction(UIAlertAction(title: L10n.tr("Cancel"), style: .cancel) { [weak self] _ in
@@ -296,6 +299,26 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
         state = .finished
         direct?.session.cancel()
         extensionContext?.cancelRequest(withError: error)
+    }
+}
+
+private extension SharePinSession {
+    func sendInBackground() {
+        let finished = DispatchSemaphore(value: 0)
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "share-pins") { [self] expired in
+            if expired {
+                cancel()
+                finished.signal()
+                return
+            }
+            let upload = Task {
+                try? await send()
+                finished.signal()
+            }
+            // The activity lasts only until its block returns.
+            if finished.wait(timeout: .now() + 2) == .timedOut { cancel() }
+            upload.cancel()
+        }
     }
 }
 

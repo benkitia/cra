@@ -48,7 +48,7 @@ enum CloudSidebar {
                 looking = nil
                 lastLook = Date()
                 if SharePinZone.enabled {
-                    SharePinSession.retry(after: (bundle.isThere ? outcome : .nothing, bundle.folder)) { SyncedSidebar.documents }
+                    SharePinSession.retry(after: bundle.isThere ? outcome : .nothing, kept: bundle.folder) { SyncedSidebar.documents }
                 }
             }
             done(outcome)

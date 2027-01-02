@@ -89,10 +89,10 @@ public struct MobileShareInbox: Codable, Equatable {
 
     /// Drive and CloudKit can serve the same sidebar. The picker follows the copy on screen.
     public struct Sidebar: Codable, Equatable {
-        public let hash: String
+        public let hash: String?
         public let unlocked: [UUID]
 
-        public init(hash: String, unlocked: [UUID]) {
+        public init(hash: String?, unlocked: [UUID]) {
             self.hash = hash
             self.unlocked = unlocked
         }
@@ -110,6 +110,8 @@ public struct MobileShareInbox: Codable, Equatable {
 
     public var sidebar: Sidebar?
     public var cloud: Cloud?
+    /// The extension uploads these itself. Taking the phone's links must leave them for the Mac to acknowledge.
+    public var sharePins: SharePins?
 
     public init() {}
 
@@ -121,15 +123,21 @@ public struct MobileShareInbox: Codable, Equatable {
         lastSpaceID = (try? c.decodeIfPresent(UUID.self, forKey: .lastSpaceID)) ?? nil
         sidebar = try? c.decodeIfPresent(Sidebar.self, forKey: .sidebar)
         cloud = try? c.decodeIfPresent(Cloud.self, forKey: .cloud)
+        sharePins = try? c.decodeIfPresent(SharePins.self, forKey: .sharePins)
         macSpaces = (try? c.decodeIfPresent([MacSpace].self, forKey: .macSpaces)) ?? []
     }
 
-    private enum CodingKeys: String, CodingKey { case items, lastDestination, lastSpaceID, macSpaces, sidebar, cloud }
+    private enum CodingKeys: String, CodingKey { case items, lastDestination, lastSpaceID, macSpaces, sidebar, cloud, sharePins }
 
-    /// Where the picker starts: the last place, unless that was a Space the Mac no longer has.
-    public var lastPlace: Place {
-        if let id = lastSpaceID, macSpaces.contains(where: { $0.id == id }) { return .space(id) }
-        return .phone(lastDestination)
+    public var availableSpaces: [MacSpace] {
+        guard let sidebar else { return macSpaces }
+        return macSpaces.filter { sidebar.unlocked.contains($0.id) }
+    }
+
+    public var lastPlace: Place? {
+        guard let id = lastSpaceID else { return .phone(lastDestination) }
+        if availableSpaces.contains(where: { $0.id == id }) { return .space(id) }
+        return sidebar == nil ? .phone(lastDestination) : nil
     }
 
     /// Keeps a web page for the app. Anything but an http(s) address is refused; the same page
@@ -164,7 +172,7 @@ public struct MobileShareInbox: Codable, Equatable {
     /// Done in the share sheet, which can say that a link wasn't saved: nil when the Space is no longer the Mac's or the
     /// inbox is full (a new link would push out the oldest), else whether the address is one Cra keeps.
     public mutating func saveFromSheet(url: String, title: String, to place: Place, at date: Date) -> Bool? {
-        if case .space(let id) = place, !macSpaces.contains(where: { $0.id == id }) { return nil }
+        if case .space(let id) = place, !availableSpaces.contains(where: { $0.id == id }) { return nil }
         guard items.count < Self.limit || items.contains(where: { $0.url == url && $0.place == place }) else { return nil }
         return save(url: url, title: title, to: place, at: date)
     }

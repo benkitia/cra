@@ -8,17 +8,19 @@ struct SharePinZone {
     struct Read {
         var manifest: SyncManifest
         var prior: Data?
-        var sidebar: () async throws -> Data
+        var driveSidebar: (() throws -> Data)?
 
-        func destinations(in local: MobileShareInbox.Sidebar) async throws -> Set<UUID> {
+        // Drive can hold a different sidebar. CloudKit already identifies the account that supplied the picker.
+        func destinations(in local: MobileShareInbox) throws -> Set<UUID> {
             guard let digest = manifest.files[SettingsSync.sidebarName] else { throw Failure.unavailable }
-            if digest == local.hash { return Set(local.unlocked) }
-            let data = try await sidebar()
+            let spaces = Set(local.macSpaces.map(\.id))
+            guard let driveSidebar, digest != local.sidebar?.hash else { return spaces }
+            let data = try driveSidebar()
             guard SidebarBundle.hash(data) == digest else { throw Failure.unavailable }
             let document = try SharePins.decode(SidebarDocument.self, data)
             guard document.version == 1, Set(document.spaces.map(\.id)).count == document.spaces.count,
                   Set(document.items.map(\.id)).count == document.items.count else { throw Failure.unavailable }
-            return Set(local.unlocked).intersection(SharePins.unlocked(in: document))
+            return spaces.intersection(MobileSpaces.orderedSpaces(in: document).map(\.id))
         }
 
         var save: (Data, () -> Bool) async throws -> Void
@@ -51,44 +53,54 @@ struct SharePinZone {
         }
     }
 
+    private static func coordinate<T>(_ url: URL, writing: Bool = false, _ access: (URL) throws -> T) throws -> T {
+        try Task.checkCancellation()
+        let coordinator = NSFileCoordinator()
+        let timeout = DispatchWorkItem { coordinator.cancel() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: timeout)
+        defer { timeout.cancel() }
+        var result: Result<T, Error>?
+        var error: NSError?
+        func perform(_ file: URL) { result = Result { try access(file) } }
+        if writing {
+            coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &error, byAccessor: perform)
+        } else {
+            coordinator.coordinate(readingItemAt: url, options: [], error: &error, byAccessor: perform)
+        }
+        if let error { throw error }
+        guard let result else { throw Failure.unavailable }
+        return try result.get()
+    }
+
+    static func manifest(in folder: URL) throws -> SyncManifest {
+        let data = try coordinate(folder.appendingPathComponent(SettingsSync.manifestName)) { try Data(contentsOf: $0) }
+        let manifest = try SharePins.decode(SyncManifest.self, data)
+        guard manifest.version == SyncManifest.currentVersion, !manifest.deviceID.isEmpty else { throw Failure.unavailable }
+        return manifest
+    }
+
     /// An upload can succeed after the Mac has gone back to iCloud Drive. The app puts the same
     /// requests beside that Mac's bundle until a manifest lists them as handled.
     func documents(in folder: URL, sameAccount: @escaping () -> Bool) -> Self {
         Self(account: account, isDrive: true) { writer in
             guard let writer, sameAccount() else { throw Failure.unavailable }
             func read(_ name: String) throws -> Data {
-                let url = folder.appendingPathComponent(name)
-                var result: Result<Data, Error>?
-                var error: NSError?
-                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { source in
-                    result = Result { try Data(contentsOf: source) }
-                }
-                if let error { throw error }
-                guard let result else { throw Failure.unavailable }
-                return try result.get()
+                try Self.coordinate(folder.appendingPathComponent(name)) { try Data(contentsOf: $0) }
             }
-            let manifest = try SharePins.decode(SyncManifest.self, read(SettingsSync.manifestName))
-            guard manifest.version == SyncManifest.currentVersion, !manifest.deviceID.isEmpty else { throw Failure.unavailable }
+            let manifest = try Self.manifest(in: folder)
             let url = folder.appendingPathComponent(writer)
             let prior: Data?
             do { prior = try read(writer) }
             catch CocoaError.fileReadNoSuchFile { prior = nil }
-            return Read(manifest: manifest, prior: prior, sidebar: { try read(SettingsSync.sidebarName) }) { payload, current in
-                var error: NSError?
-                var result: Result<Void, Error>?
-                NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &error) { target in
-                    result = Result {
-                        guard sameAccount(), current() else { throw Failure.unavailable }
-                        let found: Data?
-                        do { found = try Data(contentsOf: target) }
-                        catch CocoaError.fileReadNoSuchFile { found = nil }
-                        guard found == prior else { throw Failure.changed }
-                        try payload.write(to: target, options: .atomic)
-                    }
+            return Read(manifest: manifest, prior: prior, driveSidebar: { try read(SettingsSync.sidebarName) }) { payload, current in
+                try Self.coordinate(url, writing: true) { target in
+                    let found: Data?
+                    do { found = try Data(contentsOf: target) }
+                    catch CocoaError.fileReadNoSuchFile { found = nil }
+                    guard found == prior else { throw Failure.changed }
+                    guard sameAccount(), current() else { throw Failure.unavailable }
+                    try payload.write(to: target, options: .atomic)
                 }
-                if let error { throw error }
-                guard let result else { throw Failure.unavailable }
-                try result.get()
             }
         }
     }
@@ -114,14 +126,8 @@ struct SharePinZone {
               header.recordType == CloudSync.manifestRecordType else { throw Failure.unavailable }
         let manifest = try SharePins.decode(SyncManifest.self, data(header, SettingsSync.manifestName))
         guard manifest.version == SyncManifest.currentVersion, !manifest.deviceID.isEmpty else { throw Failure.unavailable }
-        func sidebar() async throws -> Data {
-            let id = CKRecord.ID(recordName: CloudSync.recordName(path: SettingsSync.sidebarName, hash: SidebarBundle.hash), zoneID: zone)
-            let record = try await database.configuredWith(configuration: limits) { try await $0.record(for: id) }
-            guard record.recordID == id, record.recordType == CloudSync.fileRecordType else { throw Failure.unavailable }
-            return try data(record, SettingsSync.sidebarName)
-        }
         guard let writer, let writerID else {
-            return Read(manifest: manifest, sidebar: sidebar, save: { _, _ in throw Failure.unavailable })
+            return Read(manifest: manifest, save: { _, _ in throw Failure.unavailable })
         }
         guard let result = results[writerID] else { throw Failure.unavailable }
         let prior: CKRecord?
@@ -133,7 +139,7 @@ struct SharePinZone {
         case .failure(let error) where (error as? CKError)?.code == .unknownItem: prior = nil
         case .failure(let error): throw error
         }
-        return Read(manifest: manifest, prior: try prior.map { try data($0, writer) }, sidebar: sidebar) { payload, current in
+        return Read(manifest: manifest, prior: try prior.map { try data($0, writer) }) { payload, current in
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("cra-share-\(UUID())")
             try payload.write(to: url, options: .withoutOverwriting)
             defer { try? FileManager.default.removeItem(at: url) }

@@ -170,10 +170,13 @@ CloudSidebarZone.swift`, the kept copy `SidebarBundle.swift`, and `CloudSidebar.
   `CRA_SHARE_CLOUDKIT=YES` on an iPhone. The share extension needs a profile for the app's CloudKit container
   in Production. With Sync through CloudKit on, open the Mac's Spaces on the phone, then close the app.
   Share a link from Safari, choose a Space and tap Done. The Mac should pin the link on its next sync.
-  The extension has its own `phone-pins-<device>.json`. The app retries pending requests and sends the same
-  IDs through iCloud Drive in case the Mac has switched back. A manifest listing the ID ends the retries.
-  Only a Mac that checks the Space's lock can take these pins. Older versions skip the extension's file.
-  Release builds and links saved to the phone still use the share inbox.
+  The next share starts in the same Space unless it's gone or locked.
+  The sheet saves the pin and the last Space together in the share inbox, then closes. The extension
+  has up to two seconds to upload its own `phone-pins-<device>.json` in the background.
+  The app retries with the same IDs, also through iCloud Drive in case the Mac has switched back.
+  The Mac lists each ID it handled in its manifest. If the Space locks after the share, the Mac waits
+  for it to be unlocked. Older versions skip the extension's file.
+  In Release builds the phone app still sends the pins when it opens.
 - **Signing:** `iOS/Support/Cra.entitlements` claims CloudKit and the Production environment, which the Macs' releases
   use. A copy whose profile doesn't grant CloudKit, and the Simulator, never make a CKContainer
   (`MobileCloudSidebar.signedForCloudKit`). `-CraCloudZone <folder>` stands in for the zone in a UI test.

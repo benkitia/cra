@@ -382,8 +382,9 @@ enum SyncedSidebar {
         }
         var result = found(document, handled: Set(manifest.map { Array($0.phonePinsHandled.keys) } ?? []), in: pins,
                            moreFolderIcons: MobileSpaces.macMoreFolderIcons(settings: coordinatedRead(settings)))
-        if SharePinZone.enabled, let hash = manifest?.files[SettingsSync.sidebarName], hash == SidebarBundle.hash(data) {
-            result.mac?.sidebar = .init(hash: hash, unlocked: SharePins.unlocked(in: document))
+        if SharePinZone.enabled {
+            let hash = manifest?.files[SettingsSync.sidebarName]
+            result.mac?.sidebar = .init(hash: hash == SidebarBundle.hash(data) ? hash : nil, unlocked: SharePins.unlocked(in: document))
         }
         return result
     }

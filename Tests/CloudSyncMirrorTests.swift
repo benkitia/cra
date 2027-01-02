@@ -615,6 +615,7 @@ enum CloudSyncMirrorTests {
               "the Mac reads the phone's")
     }
 
+    // promise: #829
     private static func aShareReachesTheMacBeforeThePhoneAppRuns() async throws {
         let server = InMemoryCloudSyncTransport.Server()
         let mac = try Mac(server)
@@ -635,17 +636,18 @@ enum CloudSyncMirrorTests {
         }
 
         var account = "first", attempts = 0, reads = 0
+        var tags: [String: String] = [:]
         func open() -> SharePinZone {
             SharePinZone(account: account) { name in
                 reads += 1
-                return SharePinZone.Read(manifest: manifest, prior: name.flatMap { server.data(path: $0) }, sidebar: { sidebar }) { data, current in
+                return SharePinZone.Read(manifest: manifest, prior: name.flatMap { server.data(path: $0) }) { data, current in
                     guard let name, current() else { throw SharePinZone.Failure.unavailable }
                     attempts += 1
                     if attempts == 1 { throw SharePinZone.Failure.changed }
                     let record = CloudSyncRecord(kind: .file, path: name, hash: SidebarBundle.hash(data), hashing: SidebarBundle.hash)
                     let transport = InMemoryCloudSyncTransport(server: server)
-                    _ = try await transport.save([.init(record: record, data: data)], tags: [:], delete: [], atomically: true)
-                    throw URLError(.networkConnectionLost)
+                    tags = try await transport.save([.init(record: record, data: data)], tags: tags, delete: [], atomically: true)
+                    if attempts == 2 { throw URLError(.networkConnectionLost) }
                 }
             }
         }
@@ -660,10 +662,17 @@ enum CloudSyncMirrorTests {
             inbox.sidebar = .init(hash: "newer", unlocked: [space.id])
         }
         check(menu.save(url: page, title: "Page", to: space.id), "an unrelated sidebar edit leaves the chosen Space available")
-        check(menu.save(url: page, title: "Page", to: space.id), "another share of the same page")
-        let waiting = try SharePins.read(in: group)
+        let waiting = MobileShareInbox.read(in: group)!.sharePins!
         check(waiting.entries.count == 1 && !MobileShareInbox.hasLinks(in: group), "only the share sheet sends it")
+        check(MobileShareInbox.read(in: group)?.lastPlace == .space(space.id), "the next share starts in the same Space")
         let pin = waiting.entries[0].pin
+        MobileShareInbox.update(in: group) { inbox in
+            inbox.save(url: page, title: "Page", to: .tabs, at: .now)
+            check(inbox.take().map(\.place) == [.phone(.tabs)], "opening a tab on the phone leaves the Mac's pin alone")
+        }
+        check(menu.save(url: page, title: "Page", to: space.id), "another share of the same page")
+        let repeated = MobileShareInbox.read(in: group)!.sharePins!
+        check(repeated.entries.map(\.pin.id) == [pin.id], "both shares use the same request ID")
         doc.spaces[0].title = "Renamed"
         sidebar = try SharePins.bytes(doc)
         manifest.files[SettingsSync.sidebarName] = SidebarBundle.hash(sidebar)
@@ -682,10 +691,10 @@ enum CloudSyncMirrorTests {
         let app = SharePinSession(group: group, connect: open)
         account = "second"
         try await app.send()
-        check(try SharePins.read(in: group) == waiting, "another account can't take the request")
+        check(MobileShareInbox.read(in: group)?.sharePins == repeated, "another account can't take the request")
         account = "first"
         try await app.send()
-        check(try SharePins.read(in: group) == waiting && attempts == 2, "a lost reply leaves the same pin waiting for the Mac")
+        check(MobileShareInbox.read(in: group)?.sharePins == repeated && attempts == 2, "a lost reply leaves the same pin waiting for the Mac")
 
         let drive = mac.folder.appendingPathComponent("Documents", isDirectory: true)
         try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
@@ -706,10 +715,13 @@ enum CloudSyncMirrorTests {
         manifest.phonePins = acknowledgement.phonePins
         try await app.remember(.changed)
         try await app.send()
-        let covered = try SharePins.read(in: group).entries
+        let covered = MobileShareInbox.read(in: group)!.sharePins!.entries
         check(covered.count == 1 && covered[0].handledAt != nil && attempts == 2, "one pin covers both shares")
+        let before = reads
+        try await app.send()
+        check(reads == before, "returning to the app leaves an acknowledged pin alone")
 
-        var later = waiting
+        var later = repeated
         let now = handled.addingTimeInterval(5)
         let next = PhonePins.Request.pin(url: page, title: "Page", spaceID: space.id, at: now)
         check(later.add(next, account: account, now: now), "share after the pin was removed")
@@ -720,16 +732,19 @@ enum CloudSyncMirrorTests {
         doc.spaces[0].locked = true
         sidebar = try SharePins.bytes(doc)
         manifest.files[SettingsSync.sidebarName] = SidebarBundle.hash(sidebar)
+        MobileShareInbox.update(in: group) { $0.sidebar = .init(hash: "locked", unlocked: []) }
         try await app.send()
-        check(try SharePins.read(in: group).entries.filter { $0.handledAt == nil }.count == 1 && attempts == 2, "the Space was locked on the Mac")
-        check(SharePins.update(in: group) { pins, _ in pins = later; return true }, "a late reply arrived first")
+        let sent = try SharePins.decode(PhonePins.self, server.data(path: waiting.name)!)
+        check(sent.version == PhonePins.shareVersion && sent.requests.map(\.url) == ["https://example.org/another"],
+              "a Space locked after Done can still take the pin when the Mac unlocks it")
+        MobileShareInbox.update(in: group) { $0.sharePins = later }
         var late = manifest
         late.phonePins = [pin.id.uuidString: reply]
         try SharePins.bytes(late).write(to: listing)
         try await fallback.send()
         try SharePins.bytes(manifest).write(to: listing)
         try await app.send(kept: drive)
-        check(try SharePins.read(in: group).entries.map(\.pin.id) == [next.id], "the other Mac handled the pin before the second share")
+        check(MobileShareInbox.read(in: group)?.sharePins?.entries.map(\.pin.id) == [next.id], "the other Mac handled the pin before the second share")
         MobileShareInbox.update(in: group) { $0.cloud = nil }
         check(!menu.save(url: page, title: "Page", to: space.id), "the phone stopped using this copy while the sheet was open")
     }
