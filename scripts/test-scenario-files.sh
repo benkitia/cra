@@ -68,6 +68,9 @@ why=$(unset CRA_SCENARIO_SCREEN CRA_SCENARIO_KEYBOARD GITHUB_ACTIONS; keyboard_r
 ! CRA_SCENARIO_KEYBOARD=1 keyboard_reason "$work/keyboard.scenario" > /dev/null || { echo 'Expected it to run when asked for' >&2; exit 1; }
 ! (unset CRA_SCENARIO_SCREEN CRA_SCENARIO_KEYBOARD GITHUB_ACTIONS; keyboard_reason "$work/vm.scenario" > /dev/null) || { echo 'Expected other scenarios to run without the keyboard' >&2; exit 1; }
 ! (unset CRA_SCENARIO_SCREEN CRA_SCENARIO_KEYBOARD; GITHUB_ACTIONS=true keyboard_reason "$work/keyboard.scenario" > /dev/null) || { echo "Expected a pull request's changed scenarios to run it on GitHub's Macs" >&2; exit 1; }
+# macOS gives the keyboard only to a copy whose scenario says it takes the screen or the keyboard (scripts/keyboard-stays).
+takes_keyboard "$work/keyboard.scenario" && takes_keyboard "$work/screen.scenario" || { echo 'Expected one that takes the keyboard to get it' >&2; exit 1; }
+! takes_keyboard "$work/vm.scenario" || { echo "a scenario nobody tagged could take the keyboard" >&2; exit 1; }
 ! runs_in_lane "$work/keyboard.scenario" || { echo 'Expected one that takes the keyboard to run alone' >&2; exit 1; }
 grep -A3 'web-features.py --scenarios' "$(dirname "$0")/scenario.sh" | grep -q 'export CRA_SCENARIO_KEYBOARD=1' || { echo "a release's web features would skip those that take the keyboard" >&2; exit 1; }
 # "requires layer-backdrop <why>": skipped on the NSVisualEffectView path (CRA_FLAGS=backdrop=material), run on the layer one.
